@@ -116,7 +116,7 @@ class MainActivity : Activity(), HomeHost {
         val prevLook = look
         applyLiveConfigExtras(intent)
         if (look != prevLook) {
-            recreate()
+            swapUi()
             return
         }
         if (menuController.isOpen) menuController.close()
@@ -189,6 +189,21 @@ class MainActivity : Activity(), HomeHost {
         ui.render(focus)
     }
 
+    /**
+     * Tears down the current [HomeUi] and builds a new one for the saved [look] preference,
+     * without destroying the Activity. Used by the theme-switch action so we avoid the
+     * [recreate] path that is blocked by [android:configChanges] on the launcher.
+     */
+    private fun swapUi() {
+        ui.stop()
+        themeRoot.removeAllViews()
+        colours.clear()
+        ui = if (look == LauncherPrefs.LOOK_GLASS) GlassUi(this, themeRoot) else HoloUi(this, themeRoot)
+        refresh(0)
+        ui.start()
+        ui.resume()
+    }
+
     // Actions shared by both looks
 
     override fun colour(t: Tile): Int = colours.getOrPut(t.id) { AppRepository.vivid(this, t) }
@@ -225,11 +240,11 @@ class MainActivity : Activity(), HomeHost {
                     R.drawable.ic_palette,
                     getString(if (look == LauncherPrefs.LOOK_GLASS) R.string.theme_holo else R.string.theme_glass),
                 ) {
-                    LauncherPrefs.setLook(
-                        this,
-                        if (look == LauncherPrefs.LOOK_GLASS) LauncherPrefs.LOOK_HOLO else LauncherPrefs.LOOK_GLASS,
-                    )
-                    recreate()
+                    val next = if (look == LauncherPrefs.LOOK_GLASS) LauncherPrefs.LOOK_HOLO else LauncherPrefs.LOOK_GLASS
+                    LauncherPrefs.setLook(this, next)
+                    // Close the menu first so its views are detached cleanly before we swap the UI.
+                    menuController.close()
+                    swapUi()
                 },
                 LauncherAction(R.drawable.ic_pin, getString(R.string.launcher_settings)) {
                     launcherSettingsMenu(anchor)

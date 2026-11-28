@@ -58,7 +58,17 @@ class Aurora(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     fun poke() {
         lastPoke = SystemClock.uptimeMillis()
-        if (!running && isAttachedToWindow) { running = true; invalidate() }
+        if (!running) {
+            running = true
+            if (isAttachedToWindow) invalidate() else post { if (running) invalidate() }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // If poke() was called before we were attached (e.g. during GlassUi init),
+        // kick off the draw loop now.
+        if (running) post { if (running) invalidate() }
     }
 
     fun pause() { running = false }

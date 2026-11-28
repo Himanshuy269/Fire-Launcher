@@ -80,7 +80,15 @@ class Starfield(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     /** Wake the animation (called on any remote key). */
     fun poke() {
         lastPoke = SystemClock.uptimeMillis()
-        if (!running && isAttachedToWindow) { running = true; invalidate() }
+        if (!running) {
+            running = true
+            if (isAttachedToWindow) invalidate() else post { if (running) invalidate() }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (running) post { if (running) invalidate() }
     }
 
     fun pause() { running = false }

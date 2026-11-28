@@ -134,11 +134,14 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     }
 
     override fun resume() {
-        if (!launching) return
-        launching = false
-        warp.alpha = 0f
-        flash.alpha = 0f
-        stars.calm()
+        if (launching) {
+            launching = false
+            warp.alpha = 0f
+            flash.alpha = 0f
+            stars.calm()
+        }
+        // Restore focus to the ring whenever no view in this UI has it.
+        if (!ring.isFocused && cards.none { it.view.isFocused }) focusHome()
         arrange(false)
     }
 
