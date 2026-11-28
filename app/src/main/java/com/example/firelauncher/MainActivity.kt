@@ -1,78 +1,316 @@
+/*
+ * Adapted from Unbloat-Your-TV (Lite Home) — HomeActivity.kt
+ * Copyright (c) 2026 Sachin Kumar Shukla (MIT License)
+ */
 package com.example.firelauncher
 
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Surface
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.Toast
 import com.example.firelauncher.core.data.AppRepository
-import com.example.firelauncher.core.data.PreferencesRepository
-import com.example.firelauncher.core.data.WallpaperRepository
-import com.example.firelauncher.core.network.LocalSyncServer
-import com.example.firelauncher.feature.home.HomeScreen
-import com.example.firelauncher.feature.home.HomeViewModel
-import com.example.firelauncher.ui.theme.FireLauncherTheme
+import com.example.firelauncher.core.data.LauncherPrefs
+import com.example.firelauncher.core.model.LauncherAction
+import com.example.firelauncher.core.model.Tile
+import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
+import com.example.firelauncher.feature.apps.AppsPanelController
+import com.example.firelauncher.feature.home.GlassUi
+import com.example.firelauncher.feature.home.HoloUi
+import com.example.firelauncher.feature.home.HomeHost
+import com.example.firelauncher.feature.home.HomeUi
+import com.example.firelauncher.feature.menu.ContextMenuController
 
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity(), HomeHost {
+    override val activity: Activity get() = this
+    override var favs: List<Tile> = emptyList(); private set
+    override var ps5: Tile? = null; private set
 
-    private lateinit var appRepository: AppRepository
-    private lateinit var preferencesRepository: PreferencesRepository
-    private lateinit var wallpaperRepository: WallpaperRepository
-    private lateinit var syncServer: LocalSyncServer
-    private lateinit var homeViewModel: HomeViewModel
+    private lateinit var ui: HomeUi
+    private lateinit var themeRoot: FrameLayout
+    private lateinit var appsController: AppsPanelController
+    private lateinit var menuController: ContextMenuController
+    private val colours = HashMap<String, Int>()
+    private val look get() = LauncherPrefs.getLook(this)
 
-    @OptIn(ExperimentalTvMaterial3Api::class)
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        appRepository = AppRepository(applicationContext)
-        preferencesRepository = PreferencesRepository(applicationContext)
-        wallpaperRepository = WallpaperRepository(applicationContext)
-        syncServer = LocalSyncServer(
-            context = applicationContext,
-            appRepository = appRepository,
-            preferencesRepository = preferencesRepository,
-            wallpaperRepository = wallpaperRepository,
-        ).also { it.start() }
-
-        val factory = HomeViewModel.Factory(
-            appRepository = appRepository,
-            preferencesRepository = preferencesRepository,
-            wallpaperRepository = wallpaperRepository,
-        )
-        homeViewModel = ViewModelProvider(this, factory)[HomeViewModel::class.java]
-
-        setContent {
-            val syncStatus by syncServer.status.collectAsStateWithLifecycle()
-            FireLauncherTheme(isInDarkTheme = true) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RectangleShape,
-                ) {
-                    HomeScreen(
-                        viewModel = homeViewModel,
-                        syncStatus = syncStatus,
-                    )
-                }
-            }
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.data?.schemeSpecificPart == packageName) return
+            colours.clear()
+            refresh(-1)
+            if (appsController.isOpen) appsController.show(appsController.picking, favs)
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        homeViewModel.navigateHome()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_home)
+        themeRoot = findViewById(R.id.theme_root)
+        menuController = ContextMenuController(
+            activity = this,
+            menuLayer = findViewById(R.id.menu_layer),
+            menuCard = findViewById(R.id.menu_card),
+            menuTitle = findViewById(R.id.menu_title),
+        )
+        appsController = AppsPanelController(
+            activity = this,
+            themeRoot = themeRoot,
+            appsPanel = findViewById(R.id.apps_panel),
+            appsTitle = findViewById(R.id.apps_title),
+            appsSubtitle = findViewById(R.id.apps_subtitle),
+            appsGrid = findViewById(R.id.apps_grid),
+            onOpenTile = ::open,
+            onAddFavourite = ::addFavourite,
+            onAppMenu = ::appMenu,
+            onUiStop = { ui.stop() },
+            onUiStartAndFocus = {
+                ui.start()
+                ui.focusHome()
+            },
+        )
+
+        applyLiveConfigExtras(intent)
+        ui = if (look == LauncherPrefs.LOOK_GLASS) GlassUi(this, themeRoot) else HoloUi(this, themeRoot)
+        // Both looks paint an opaque full-screen background; skip the window's fill (saves a 1080p pass per frame).
+        window.setBackgroundDrawable(null)
+        registerPackageUpdates()
+        refresh(0)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!appsController.isOpen) ui.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ui.resume()
+    }
+
+    override fun onStop() {
+        ui.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
-        syncServer.stop()
-        appRepository.unregister()
+        unregisterReceiver(packageReceiver)
         super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        val prevLook = look
+        applyLiveConfigExtras(intent)
+        if (look != prevLook) {
+            recreate()
+            return
+        }
+        if (menuController.isOpen) menuController.close()
+        if (appsController.isOpen) appsController.hide()
+        ui.focusHome()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            ui.poke()
+            if (event.keyCode == KeyEvent.KEYCODE_MENU && !menuController.isOpen && !appsController.isOpen) {
+                val anchor = when (val active = ui) {
+                    is HoloUi -> active.menuAnchor()
+                    is GlassUi -> active.menuAnchor()
+                    else -> themeRoot
+                }
+                moreMenu(anchor)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("Home screen has nowhere to go back to.")
+    override fun onBackPressed() {
+        when {
+            menuController.isOpen -> menuController.close()
+            appsController.isOpen -> appsController.hide()
+        }
+    }
+
+    // Remote Search key: Fire OS intercepts Alexa voice; guard startSearch so missing search never crashes.
+    override fun onSearchRequested(): Boolean {
+        return runCatching {
+            startSearch(null, false, null, true)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun registerPackageUpdates() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(packageReceiver, filter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageReceiver, filter)
+        }
+    }
+
+    private fun applyLiveConfigExtras(intent: Intent?) {
+        intent?.getStringExtra("look")?.let { LauncherPrefs.setLook(this, it) }
+        if (intent?.hasExtra("home_redirect") == true) {
+            LauncherPrefs.setHomeRedirectEnabled(this, intent.getBooleanExtra("home_redirect", false))
+        }
+        if (intent?.hasExtra("boot_launch") == true) {
+            LauncherPrefs.setLaunchOnBootEnabled(this, intent.getBooleanExtra("boot_launch", false))
+        }
+    }
+
+    private fun refresh(focus: Int) {
+        favs = AppRepository.favourites(this)
+        ps5 = AppRepository.input(this, AppRepository.PS5)
+        ui.render(focus)
+    }
+
+    // Actions shared by both looks
+
+    override fun colour(t: Tile): Int = colours.getOrPut(t.id) { AppRepository.vivid(this, t) }
+
+    override fun addTile(): Tile = Tile(
+        id = ADD,
+        label = getString(R.string.add),
+        subtitle = getString(R.string.add_hint),
+        art = getDrawable(R.drawable.ic_add)!!,
+        crop = false,
+    )
+
+    override fun open(t: Tile) {
+        if (t.id == ADD) appsController.show(pick = true, favourites = favs) else AppRepository.open(this, t.id)
+    }
+
+    override fun openPs5() {
+        ps5?.let(::open) ?: Toast.makeText(this, R.string.ps5_missing, Toast.LENGTH_SHORT).show()
+    }
+
+    /** The second button: All apps, Settings, Theme switch, and Fire TV Home redirect / Boot toggles. */
+    override fun moreMenu(anchor: View) {
+        val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
+        val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
+        val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
+
+        val redirectLabel = when {
+            !serviceActive -> getString(R.string.home_redirect_setup)
+            redirectEnabled -> getString(R.string.home_redirect_disable)
+            else -> getString(R.string.home_redirect_enable)
+        }
+
+        menuController.show(
+            anchor = anchor,
+            heading = getString(R.string.menu),
+            actions = listOf(
+                LauncherAction(R.drawable.ic_grid, getString(R.string.all_apps)) {
+                    appsController.show(pick = false, favourites = favs)
+                },
+                LauncherAction(R.drawable.ic_settings, getString(R.string.settings)) {
+                    AppRepository.start(this, Intent(Settings.ACTION_SETTINGS))
+                },
+                LauncherAction(
+                    R.drawable.ic_palette,
+                    getString(if (look == LauncherPrefs.LOOK_GLASS) R.string.theme_holo else R.string.theme_glass),
+                ) {
+                    LauncherPrefs.setLook(
+                        this,
+                        if (look == LauncherPrefs.LOOK_GLASS) LauncherPrefs.LOOK_HOLO else LauncherPrefs.LOOK_GLASS,
+                    )
+                    recreate()
+                },
+                LauncherAction(R.drawable.ic_pin, redirectLabel) {
+                    if (!serviceActive) {
+                        AppRepository.start(this, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    } else {
+                        val next = !redirectEnabled
+                        LauncherPrefs.setHomeRedirectEnabled(this, next)
+                        Toast.makeText(
+                            this,
+                            if (next) R.string.home_redirect_enabled_toast else R.string.home_redirect_disabled_toast,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                LauncherAction(
+                    R.drawable.ic_right,
+                    getString(if (bootEnabled) R.string.boot_launch_disable else R.string.boot_launch_enable),
+                ) {
+                    LauncherPrefs.setLaunchOnBootEnabled(this, !bootEnabled)
+                },
+            ),
+        )
+    }
+
+    override fun favouriteMenu(anchor: View, index: Int, restore: View) {
+        val ids = favs.map { it.id }.toMutableList()
+        fun save(focus: Int) {
+            AppRepository.saveFavourites(this, ids)
+            refresh(focus)
+        }
+        menuController.show(
+            anchor = anchor,
+            heading = favs[index].label,
+            actions = listOfNotNull(
+                LauncherAction(R.drawable.ic_left, getString(R.string.move_left)) {
+                    ids.add(index - 1, ids.removeAt(index))
+                    save(index - 1)
+                }.takeIf { index > 0 },
+                LauncherAction(R.drawable.ic_right, getString(R.string.move_right)) {
+                    ids.add(index + 1, ids.removeAt(index))
+                    save(index + 1)
+                }.takeIf { index < ids.lastIndex },
+                LauncherAction(R.drawable.ic_remove, getString(R.string.remove_from_home)) {
+                    ids.removeAt(index)
+                    save(index)
+                },
+                appInfo(favs[index]),
+            ),
+            restore = restore,
+        )
+    }
+
+    private fun appInfo(t: Tile) = LauncherAction(R.drawable.ic_info, getString(R.string.app_info)) {
+        AppRepository.start(
+            this,
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", t.id, null)),
+        )
+    }.takeIf { !t.id.startsWith("input:") }
+
+    private fun addFavourite(t: Tile) {
+        AppRepository.saveFavourites(this, favs.map { it.id } + t.id)
+        val at = favs.size
+        appsController.hide()
+        refresh(at)
+    }
+
+    private fun appMenu(anchor: View, t: Tile) {
+        val canAdd = favs.size < AppRepository.MAX_FAVS && favs.none { it.id == t.id }
+        menuController.show(
+            anchor = anchor,
+            heading = t.label,
+            actions = listOfNotNull(
+                LauncherAction(R.drawable.ic_pin, getString(R.string.add_to_home)) { addFavourite(t) }.takeIf { canAdd },
+                appInfo(t),
+            ),
+        )
+    }
+
+    companion object {
+        const val ADD = "add"
     }
 }

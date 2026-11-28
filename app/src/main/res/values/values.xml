@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FireLauncher</string>
+    <string name="cannot_open">Can\'t open this</string>
+    <string name="add">Add</string>
+    <string name="add_hint">Pin an app or HDMI device</string>
+    <string name="all_apps">All apps</string>
+    <string name="add_to_home">Add to home</string>
+    <string name="app_info">App info</string>
+    <string name="remove_from_home">Remove from home</string>
+    <string name="move_left">Move left</string>
+    <string name="move_right">Move right</string>
+    <string name="settings">Settings</string>
+    <string name="menu">Menu</string>
+    <string name="menu_hint">Menu · apps, settings, theme</string>
+    <string name="theme_holo">Theme · Holo Ring</string>
+    <string name="theme_glass">Theme · Liquid Glass</string>
+    <string name="home_redirect_enable">Home redirect · Enable</string>
+    <string name="home_redirect_disable">Home redirect · Disable</string>
+    <string name="home_redirect_setup">Home redirect · Accessibility setup</string>
+    <string name="home_redirect_enabled_toast">Home button redirect enabled</string>
+    <string name="home_redirect_disabled_toast">Home button redirect disabled</string>
+    <string name="boot_launch_enable">Launch on boot · Enable</string>
+    <string name="boot_launch_disable">Launch on boot · Disable</string>
+    <string name="accessibility_service_description">Detects when Amazon Fire TV Home comes to the foreground and redirects to FireLauncher when Home Button Redirect is enabled.</string>
+    <string name="ps5_name">PlayStation 5</string>
+    <string name="ps5_missing">PS5 not found on any HDMI port</string>
+    <string name="ps5_ready">%1$s · Ready to play</string>
+    <string name="hint_app">OK to open  ·  hold OK for options</string>
+    <string name="hint_input">%1$s  ·  OK to switch</string>
+    <string name="morning">Good morning</string>
+    <string name="afternoon">Good afternoon</string>
+    <string name="evening">Good evening</string>
+    <string name="night">Good night</string>
+
+    <string name="sys_online">FIRE//LAUNCHER · SYS ONLINE</string>
+    <string name="holo_menu">MENU</string>
+    <string name="holo_launch">Press OK to launch</string>
+    <string name="holo_engaging">Engaging  %1$s</string>
+
+    <color name="bg">#02040B</color>
+    <color name="panel">#E6050810</color>
+    <color name="tile">#1C1C22</color>
+    <color name="text">#FFFFFF</color>
+    <color name="text_dim">#B3FFFFFF</color>
+    <color name="holo_cyan">#7FE3FF</color>
+
+    <dimen name="menu_w">300dp</dimen>
+
+    <style name="Theme.Home" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:colorAccent">@color/text</item>
+    </style>
+
+    <style name="Caption">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0.04</item>
+        <item name="android:textColor">@color/text_dim</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- Holo Ring -->
+    <style name="HoloMono">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:letterSpacing">0.18</item>
+        <item name="android:textColor">#C8A0E6FF</item>
+        <item name="android:textSize">10sp</item>
+    </style>
+
+    <style name="HoloChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:focusable">true</item>
+        <item name="android:letterSpacing">0.2</item>
+        <item name="android:textSize">10sp</item>
+    </style>
+
+    <!-- Liquid Glass -->
+    <style name="GlassCard">
+        <item name="android:layout_height">76dp</item>
+        <item name="android:background">@drawable/glass_card</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+    </style>
+
+    <style name="GlassOrb">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+    </style>
+
+    <style name="GlassOrbIcon">
+        <item name="android:layout_width">22dp</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_gravity">center</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="GlassText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="GlassTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="GlassSub">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">#B3FFFFFF</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <style name="GlassChevron">
+        <item name="android:layout_width">16dp</item>
+        <item name="android:layout_height">16dp</item>
+        <item name="android:alpha">0.6</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:src">@drawable/ic_chevron</item>
+    </style>
+</resources>

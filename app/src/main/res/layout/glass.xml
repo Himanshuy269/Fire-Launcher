@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <com.example.firelauncher.core.ui.Aurora
+        android:id="@+id/glass_aurora"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Clock stays flat (outside the tilting scene): text under 3D transforms re-rasterises every frame. -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="40dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/glass_greet"
+            style="@style/Caption"
+            android:letterSpacing="0.3"
+            android:textAllCaps="true"
+            android:textSize="11sp" />
+
+        <TextClock
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-thin"
+            android:format12Hour="h:mm"
+            android:format24Hour="HH:mm"
+            android:includeFontPadding="false"
+            android:textColor="@color/text"
+            android:textSize="112sp" />
+
+        <TextClock
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-light"
+            android:format12Hour="EEEE, d MMMM"
+            android:format24Hour="EEEE, d MMMM"
+            android:textColor="#BFFFFFFF"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/glass_scene"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false">
+
+        <LinearLayout
+            android:id="@+id/glass_ps5"
+            style="@style/GlassCard"
+            android:layout_width="340dp"
+            android:layout_height="84dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="258dp">
+
+            <FrameLayout style="@style/GlassOrb" android:background="@drawable/orb_ps5">
+                <ImageView style="@style/GlassOrbIcon" android:src="@drawable/ic_gamepad" />
+            </FrameLayout>
+
+            <LinearLayout style="@style/GlassText">
+                <TextView style="@style/GlassTitle" android:text="@string/ps5_name" />
+                <TextView android:id="@+id/glass_ps5_sub" style="@style/GlassSub" />
+            </LinearLayout>
+
+            <ImageView style="@style/GlassChevron" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/glass_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginBottom="166dp"
+            android:alpha="0"
+            android:background="@drawable/glass_pill"
+            android:paddingStart="12dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="5dp"
+            android:textColor="@color/text"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/glass_dock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="34dp"
+            android:background="@drawable/glass_pill"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="9dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="9dp" />
+    </FrameLayout>
+
+    <ImageView
+        android:id="@+id/glass_zoom"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+</merge>

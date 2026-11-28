@@ -10,12 +10,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import com.example.firelauncher.MainActivity
-import com.example.firelauncher.core.data.PreferencesRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import com.example.firelauncher.core.data.LauncherPrefs
 
 /**
  * Listens for Amazon's stock launcher ([AMAZON_LAUNCHER_PKG]) entering the foreground
@@ -25,24 +20,10 @@ import kotlinx.coroutines.launch
  */
 class HomeRedirectAccessibilityService : AccessibilityService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    @Volatile
-    private var redirectEnabled: Boolean = false
     private var lastRedirectElapsedMs: Long = 0L
 
-    override fun onServiceConnected() {
-        super.onServiceConnected()
-        val repo = PreferencesRepository(applicationContext)
-        scope.launch {
-            repo.preferences.collect { prefs ->
-                redirectEnabled = prefs.homeRedirectEnabled
-            }
-        }
-    }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!redirectEnabled || event == null) return
+        if (!LauncherPrefs.isHomeRedirectEnabled(this) || event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val pkg = event.packageName?.toString() ?: return
@@ -63,11 +44,6 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
 
     private fun bringFireLauncherToFront() {
         runCatching {
