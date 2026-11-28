@@ -55,7 +55,7 @@ object LauncherPrefs {
     }
 
     fun isLaunchOnBootEnabled(ctx: Context): Boolean =
-        prefs(ctx).getBoolean(KEY_BOOT_LAUNCH, false)
+        prefs(ctx).getBoolean(KEY_BOOT_LAUNCH, true)
 
     fun setLaunchOnBootEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_BOOT_LAUNCH, enabled).apply()

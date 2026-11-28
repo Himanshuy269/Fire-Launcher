@@ -92,7 +92,13 @@ class MainActivity : Activity(), HomeHost {
 
     override fun onResume() {
         super.onResume()
+        HomeRedirectAccessibilityService.setLauncherVisible(true)
         ui.resume()
+    }
+
+    override fun onPause() {
+        HomeRedirectAccessibilityService.setLauncherVisible(false)
+        super.onPause()
     }
 
     override fun onStop() {
@@ -201,18 +207,8 @@ class MainActivity : Activity(), HomeHost {
         ps5?.let(::open) ?: Toast.makeText(this, R.string.ps5_missing, Toast.LENGTH_SHORT).show()
     }
 
-    /** The second button: All apps, Settings, Theme switch, and Fire TV Home redirect / Boot toggles. */
+    /** The second button: All apps, System Settings, Theme switch, and FireLauncher Settings. */
     override fun moreMenu(anchor: View) {
-        val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
-        val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
-        val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
-
-        val redirectLabel = when {
-            !serviceActive -> getString(R.string.home_redirect_setup)
-            redirectEnabled -> getString(R.string.home_redirect_disable)
-            else -> getString(R.string.home_redirect_enable)
-        }
-
         menuController.show(
             anchor = anchor,
             heading = getString(R.string.menu),
@@ -233,24 +229,50 @@ class MainActivity : Activity(), HomeHost {
                     )
                     recreate()
                 },
-                LauncherAction(R.drawable.ic_pin, redirectLabel) {
-                    if (!serviceActive) {
-                        AppRepository.start(this, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    } else {
-                        val next = !redirectEnabled
-                        LauncherPrefs.setHomeRedirectEnabled(this, next)
-                        Toast.makeText(
-                            this,
-                            if (next) R.string.home_redirect_enabled_toast else R.string.home_redirect_disabled_toast,
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                LauncherAction(R.drawable.ic_pin, getString(R.string.launcher_settings)) {
+                    launcherSettingsMenu(anchor)
                 },
-                LauncherAction(
-                    R.drawable.ic_right,
-                    getString(if (bootEnabled) R.string.boot_launch_disable else R.string.boot_launch_enable),
-                ) {
-                    LauncherPrefs.setLaunchOnBootEnabled(this, !bootEnabled)
+            ),
+        )
+    }
+
+    private fun launcherSettingsMenu(anchor: View) {
+        val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
+        val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
+        val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
+        val startupActive = bootEnabled || (redirectEnabled && serviceActive)
+
+        val statusText = getString(if (startupActive) R.string.startup_enabled else R.string.startup_disabled)
+        val bootState = getString(if (bootEnabled) R.string.state_on else R.string.state_off)
+        val redirectState = getString(if (redirectEnabled) R.string.state_on else R.string.state_off)
+        val serviceState = getString(if (serviceActive) R.string.service_active else R.string.service_inactive)
+
+        menuController.show(
+            anchor = anchor,
+            heading = getString(R.string.launcher_settings_heading, statusText),
+            actions = listOf(
+                LauncherAction(R.drawable.ic_right, getString(R.string.boot_launch_status, bootState)) {
+                    val next = !bootEnabled
+                    LauncherPrefs.setLaunchOnBootEnabled(this, next)
+                    Toast.makeText(
+                        this,
+                        if (next) R.string.boot_launch_enabled_toast else R.string.boot_launch_disabled_toast,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    launcherSettingsMenu(anchor)
+                },
+                LauncherAction(R.drawable.ic_pin, getString(R.string.home_redirect_status, redirectState)) {
+                    val next = !redirectEnabled
+                    LauncherPrefs.setHomeRedirectEnabled(this, next)
+                    Toast.makeText(
+                        this,
+                        if (next) R.string.home_redirect_enabled_toast else R.string.home_redirect_disabled_toast,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    launcherSettingsMenu(anchor)
+                },
+                LauncherAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
+                    AppRepository.start(this, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 },
             ),
         )
