@@ -16,6 +16,7 @@ import com.example.firelauncher.core.model.Tile
 import com.example.firelauncher.core.ui.dp
 import com.example.firelauncher.core.ui.ease
 import com.example.firelauncher.core.ui.holdOk
+import java.util.concurrent.Executors
 
 /**
  * Manages the 5-column All Apps and Add-to-Home picker grid overlay.
@@ -33,6 +34,9 @@ class AppsPanelController(
     private val onUiStop: () -> Unit,
     private val onUiStartAndFocus: () -> Unit,
 ) {
+    private val loader = Executors.newSingleThreadExecutor()
+    private var loadGeneration = 0
+
     var picking: Boolean = false
         private set
 
@@ -41,37 +45,47 @@ class AppsPanelController(
 
     fun show(pick: Boolean, favourites: List<Tile>) {
         picking = pick
+        val gen = ++loadGeneration
         appsTitle.setText(if (pick) R.string.add_to_home else R.string.all_apps)
         appsSubtitle.text = ""
         appsGrid.removeAllViews()
-        val pinned = favourites.map { it.id }.toSet()
-        val inputs = if (!pick) {
-            emptyList()
-        } else {
-            AppRepository.inputs(activity)
-                .map { it.name }
-                .distinct()
-                .filter { it != AppRepository.PS5 }
-                .mapNotNull { AppRepository.input(activity, it) }
-        }
-        val cols = appsGrid.columnCount
-        val w = (activity.resources.displayMetrics.widthPixels - activity.dp(56 * 2) - activity.dp(GAP) * cols) / cols
-        (inputs + AppRepository.apps(activity))
-            .filter { !pick || it.id !in pinned }
-            .forEach { tile ->
-                appsGrid.addView(gridTile(tile, pick), GridLayout.LayoutParams().apply {
-                    width = w
-                    height = w * 9 / 16
-                    setMargins(0, 0, activity.dp(GAP), activity.dp(GAP))
-                })
-            }
         onUiStop()
         themeRoot.visibility = View.GONE
         appsPanel.visibility = View.VISIBLE
-        appsGrid.getChildAt(0)?.requestFocus()
+
+        val pinned = favourites.map { it.id }.toSet()
+        val cols = appsGrid.columnCount
+        val w = (activity.resources.displayMetrics.widthPixels - activity.dp(56 * 2) - activity.dp(GAP) * cols) / cols
+
+        loader.execute {
+            val inputs = if (!pick) {
+                emptyList()
+            } else {
+                AppRepository.inputs(activity)
+                    .map { it.name }
+                    .distinct()
+                    .filter { it != AppRepository.PS5 }
+                    .mapNotNull { AppRepository.input(activity, it) }
+            }
+            val items = (inputs + AppRepository.apps(activity))
+                .filter { !pick || it.id !in pinned }
+            appsGrid.post {
+                if (gen != loadGeneration || !isOpen) return@post
+                appsGrid.removeAllViews()
+                items.forEach { tile ->
+                    appsGrid.addView(gridTile(tile, pick), GridLayout.LayoutParams().apply {
+                        width = w
+                        height = w * 9 / 16
+                        setMargins(0, 0, activity.dp(GAP), activity.dp(GAP))
+                    })
+                }
+                appsGrid.getChildAt(0)?.requestFocus()
+            }
+        }
     }
 
     fun hide() {
+        loadGeneration++
         appsPanel.visibility = View.GONE
         appsGrid.removeAllViews()
         themeRoot.visibility = View.VISIBLE
@@ -90,6 +104,10 @@ class AppsPanelController(
         contentDescription = t.label
         setOnClickListener { if (pick) onAddFavourite(t) else onOpenTile(t) }
         if (!pick) {
+            setOnLongClickListener {
+                onAppMenu(this, t)
+                true
+            }
             val hold = holdOk { onAppMenu(this, t) }
             setOnKeyListener { v, code, e ->
                 if (code == KeyEvent.KEYCODE_MENU && e.action == KeyEvent.ACTION_DOWN) {

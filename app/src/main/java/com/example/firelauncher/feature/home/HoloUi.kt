@@ -63,12 +63,20 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
         listOf(R.id.holo_sys, R.id.holo_date, R.id.holo_hint).forEach { root.findViewById<TextView>(it).typeface = mono }
         root.findViewById<TextView>(R.id.holo_time).apply {
             typeface = Fonts.orbitron(a, 500)
-            setShadowLayer(a.dp(12).toFloat(), 0f, 0f, 0x9978DCFF.toInt())
+            setShadowLayer(a.dp(6).toFloat(), 0f, 0f, 0x9978DCFF.toInt())
         }
         title.typeface = Fonts.orbitron(a, 800)
         warp.typeface = Fonts.orbitron(a, 600)
 
         ring.setOnClickListener { tiles.getOrNull(idx)?.let(::launch) }
+        ring.setOnLongClickListener {
+            if (idx < host.favs.size) {
+                host.favouriteMenu(cards[idx].view, idx, ring)
+                true
+            } else {
+                false
+            }
+        }
         val hold = holdOk { if (idx < host.favs.size) host.favouriteMenu(cards[idx].view, idx, ring) }
         ring.setOnKeyListener { v, code, e ->
             if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -163,20 +171,20 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
             v.translationZ = -depth
             if (animate) {
                 v.animate().translationX(tx).scaleX(s).scaleY(s).rotationY(-d * STEP * 0.9f).alpha(alpha)
-                    .setDuration(520).setInterpolator(ease).start()
+                    .setDuration(260).setInterpolator(ease).withLayer().start()
             } else {
                 v.animate().cancel()
                 v.translationX = tx; v.scaleX = s; v.scaleY = s; v.rotationY = -d * STEP * 0.9f; v.alpha = alpha
             }
-            card.tag.animate().alpha(if (d == 0 && on) 1f else 0f).setDuration(300).start()
+            card.tag.animate().alpha(if (d == 0 && on) 1f else 0f).setDuration(200).start()
             card.shine.run(d == 0 && on)
         }
         tiles.getOrNull(idx)?.let {
             val c = host.colour(it)
-            cardGlow.set(c, 450)
-            floor.set(c, 900)
+            cardGlow.set(c, 180)
+            floor.set(c, 220)
         }
-        cardGlowView.animate().alpha(if (on) 1f else 0.35f).setDuration(300).start()
+        cardGlowView.animate().alpha(if (on) 1f else 0.35f).setDuration(180).withLayer().start()
     }
 
     private fun card(i: Int, t: Tile): Card {
@@ -196,7 +204,6 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
                 if (!t.crop) a.dp(30).let { setPadding(it, it, it, it) }
                 if (t.id == ADD_ID) imageTintList = ColorStateList.valueOf(CYAN)
             }, FrameLayout.LayoutParams(-1, -1))
-            addView(View(a).apply { background = Textures.scanlines(a) }, FrameLayout.LayoutParams(-1, -1))
         }
         val tag = TextView(a).apply {
             text = "%02d // %s".format(i + 1, t.port ?: if (t.id == ADD_ID) "NEW" else "APP")
@@ -232,11 +239,11 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
             title.text = text
             title.alpha = 0f
             title.translationY = a.dp(14).toFloat()
-            title.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(ease).start()
+            title.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(ease).withLayer().start()
         }
-        title.setShadowLayer(a.dp(16).toFloat(), 0f, 0f, withAlpha(colour, 0xCC))
+        title.setShadowLayer(a.dp(6).toFloat(), 0f, 0f, withAlpha(colour, 0xCC))
         hint.text = "▸ ${sub.uppercase()} ◂"
-        tint.set(colour)
+        tint.set(colour, 180)
     }
 
     private fun chip(v: TextView, icon: Int, accent: Int, name: String, sub: () -> String, onClick: () -> Unit) {
@@ -266,18 +273,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     }
 
     private fun launch(t: Tile) {
-        if (t.id == ADD_ID) return host.open(t)
-        if (launching) return
-        launching = true
-        stars.warp()
-        warp.text = a.getString(R.string.holo_engaging, t.label).uppercase()
-        warp.animate().alpha(1f).setDuration(200).start()
-        cards[idx].view.animate().scaleX(3f).scaleY(3f).alpha(0f).setDuration(420)
-            .setInterpolator(AccelerateInterpolator()).start()
-        flash.animate().alpha(0.7f).setStartDelay(220).setDuration(140).withEndAction {
-            flash.animate().alpha(0f).setStartDelay(0).setDuration(300).start()
-        }.start()
-        ring.postDelayed({ host.open(t) }, 400)
+        host.open(t)
     }
 
     private fun blend(c: Int, with: Int, t: Float) = Color.rgb(

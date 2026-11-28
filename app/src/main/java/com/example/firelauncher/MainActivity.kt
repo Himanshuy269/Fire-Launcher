@@ -125,19 +125,21 @@ class MainActivity : Activity(), HomeHost {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            ui.poke()
-            if (event.keyCode == KeyEvent.KEYCODE_MENU && !menuController.isOpen && !appsController.isOpen) {
-                val anchor = when (val active = ui) {
-                    is HoloUi -> active.menuAnchor()
-                    is GlassUi -> active.menuAnchor()
-                    else -> themeRoot
-                }
-                moreMenu(anchor)
-                return true
-            }
-        }
+        if (event.action == KeyEvent.ACTION_DOWN) ui.poke()
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU && !menuController.isOpen && !appsController.isOpen) {
+            val anchor = when (val active = ui) {
+                is HoloUi -> active.menuAnchor()
+                is GlassUi -> active.menuAnchor()
+                else -> themeRoot
+            }
+            moreMenu(anchor)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     @Deprecated("Home screen has nowhere to go back to.")
@@ -217,7 +219,7 @@ class MainActivity : Activity(), HomeHost {
                     appsController.show(pick = false, favourites = favs)
                 },
                 LauncherAction(R.drawable.ic_settings, getString(R.string.settings)) {
-                    AppRepository.start(this, Intent(Settings.ACTION_SETTINGS))
+                    AppRepository.openSystemSettings(this)
                 },
                 LauncherAction(
                     R.drawable.ic_palette,

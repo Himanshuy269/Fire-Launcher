@@ -74,7 +74,7 @@ class Starfield(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         c.drawPoints(near, 0, nn, nearPaint)
 
         val awake = SystemClock.uptimeMillis() - lastPoke < IDLE_MS || speed > BASE * 1.05f
-        if (running && awake) postInvalidateDelayed(if (warp) 16 else 33) else running = false
+        if (running && awake) postInvalidateDelayed(if (warp) 16 else 45) else running = false
     }
 
     /** Wake the animation (called on any remote key). */
@@ -96,6 +96,6 @@ class Starfield(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private companion object {
         const val BG = 0xFF02040B.toInt()
         const val BASE = 3.2f
-        const val IDLE_MS = 12_000L
+        const val IDLE_MS = 6_000L
     }
 }

@@ -200,6 +200,30 @@ object AppRepository {
         start(ctx, target?.let { Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(it.info.id)) })
     }
 
+    fun openSystemSettings(ctx: Context): Boolean {
+        HomeRedirectAccessibilityService.suppressForSettings()
+        val candidates = listOf(
+            Intent().setClassName(
+                "com.amazon.tv.launcher",
+                "com.amazon.tv.launcher.ui.MainSettingsActivity",
+            ),
+            Intent("com.amazon.device.settings.action.DEVICE"),
+            Intent(Settings.ACTION_APPLICATION_SETTINGS),
+            Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent(Settings.ACTION_DISPLAY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching {
+                ctx.startActivity(candidate)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
+    }
+
     fun start(ctx: Context, intent: Intent?): Boolean {
         val action = intent?.action
         if (action == Settings.ACTION_SETTINGS ||

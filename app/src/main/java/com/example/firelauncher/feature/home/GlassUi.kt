@@ -50,9 +50,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     init {
         scene.cameraDistance = 20000 * a.resources.displayMetrics.density
 
-        card(ps5Card, PS_BLUE, 0f) {
-            zoomFrom(ps5Card, orb(PS_BLUE, 0xFF003B8E.toInt()), a.getDrawable(R.drawable.ic_gamepad)) { host.openPs5() }
-        }
+        card(ps5Card, PS_BLUE, 0f) { host.openPs5() }
     }
 
     override fun render(focus: Int) {
@@ -75,7 +73,14 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
 
     override fun start() = aurora.poke()
 
-    override fun stop() = aurora.pause()
+    override fun stop() {
+        aurora.pause()
+        if (launching) {
+            launching = false
+            zoom.animate().cancel()
+            zoom.visibility = View.GONE
+        }
+    }
 
     override fun poke() = aurora.poke()
 
@@ -92,6 +97,9 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         if (launching) {
             launching = false
             zoom.visibility = View.GONE
+        }
+        if (slots.none { it.isFocused } && !ps5Card.isFocused) {
+            focusHome()
         }
     }
 
@@ -116,8 +124,13 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
             setOnClickListener {
                 when (t.id) {
                     SYS_MENU -> host.moreMenu(this)
-                    ADD_ID -> host.open(t)
-                    else -> zoomFrom(icon, iconBg(c), t.icon) { host.open(t) }
+                    else -> host.open(t)
+                }
+            }
+            if (fav >= 0 && t.id != ADD_ID) {
+                setOnLongClickListener {
+                    host.favouriteMenu(this, fav, this)
+                    true
                 }
             }
             val hold = if (fav >= 0 && t.id != ADD_ID) holdOk { host.favouriteMenu(this, fav, this) } else null
@@ -156,9 +169,9 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
             val d = if (fi < 0) 9 else abs(i - fi)
             val sc = when (d) { 0 -> 1.4f; 1 -> 1.12f; else -> 1f }
             val ty = when (d) { 0 -> -a.dp(14); 1 -> -a.dp(4); else -> 0 }.toFloat()
-            icon.animate().scaleX(sc).scaleY(sc).translationY(ty).setDuration(380).setInterpolator(ease).start()
+            icon.animate().scaleX(sc).scaleY(sc).translationY(ty).setDuration(220).setInterpolator(ease).withLayer().start()
         }
-        if (fi < 0) label.animate().alpha(0f).setDuration(200).start()
+        if (fi < 0) label.animate().alpha(0f).setDuration(160).start()
     }
 
     private fun showLabel(slot: View, text: String) {
@@ -166,7 +179,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         label.post {
             label.translationX = dock.left + slot.left + slot.width / 2f - label.width / 2f
             label.translationY = a.dp(6).toFloat()
-            label.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(ease).start()
+            label.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(ease).withLayer().start()
         }
     }
 
@@ -180,7 +193,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         v.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             val s = if (focused) 1.05f else 1f
             v.animate().scaleX(s).scaleY(s).translationY(if (focused) -a.dp(5).toFloat() else 0f)
-                .setDuration(420).setInterpolator(ease).start()
+                .setDuration(220).setInterpolator(ease).withLayer().start()
             shine.run(focused)
             if (focused) {
                 aurora.setAccent(colour)
@@ -191,7 +204,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
 
     private fun tilt(pos: Float, up: Boolean) {
         scene.animate().rotationY(pos * 2.5f).rotationX(if (up) 1.5f else -1f)
-            .setDuration(1100).setInterpolator(ease).start()
+            .setDuration(450).setInterpolator(ease).withLayer().start()
     }
 
     // Launch: the icon's rounded square grows to fill the screen, then the app opens.
@@ -228,7 +241,13 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
             }
             start()
         }
-        zoom.postDelayed(then, 380)
+        zoom.postDelayed({
+            then()
+            zoom.postDelayed({
+                launching = false
+                zoom.visibility = View.GONE
+            }, 400)
+        }, 380)
     }
 
     // Drawables

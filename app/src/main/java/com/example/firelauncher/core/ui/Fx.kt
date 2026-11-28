@@ -94,14 +94,14 @@ class Glow(
     }
 }
 
-/** A diagonal light sweep, used as a view foreground; only animates while [run] is on. */
+/** A diagonal light sweep, used as a view foreground; plays one smooth sweep on focus without saturating 60fps. */
 class Shine : Drawable() {
     private val paint = Paint()
     private val m = Matrix()
     private var phase = -1f
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 2600
-        repeatCount = ValueAnimator.INFINITE
+        duration = 1400
+        repeatCount = 0
         addUpdateListener { phase = it.animatedValue as Float; invalidateSelf() }
     }
 
@@ -154,11 +154,17 @@ class CutCorner(private val fill: Int, private val stroke: Int, private val cut:
     @Deprecated("Deprecated in Drawable") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-/** Tiled bitmaps drawn once. */
+/** Tiled bitmaps drawn once and cached. */
 object Textures {
-    fun scanlines(ctx: Context) = tile(ctx, Bitmap.createBitmap(1, 5, Bitmap.Config.ARGB_8888).apply {
-        setPixel(0, 0, 0x0EFFFFFF); setPixel(0, 1, 0x0EFFFFFF)
-    })
+    private var cachedScanlines: Drawable? = null
+
+    fun scanlines(ctx: Context): Drawable = cachedScanlines ?: tile(
+        ctx.applicationContext,
+        Bitmap.createBitmap(1, 5, Bitmap.Config.ARGB_8888).apply {
+            setPixel(0, 0, 0x0EFFFFFF)
+            setPixel(0, 1, 0x0EFFFFFF)
+        },
+    ).also { cachedScanlines = it }
 
     private fun tile(ctx: Context, b: Bitmap) = BitmapDrawable(ctx.resources, b).apply {
         setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
