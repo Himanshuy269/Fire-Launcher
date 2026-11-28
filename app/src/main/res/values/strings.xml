@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Fire Launcher</string>
+    <string name="accessibility_service_description">Detects when Amazon Fire TV Home comes to the foreground and redirects to FireLauncher when Home Button Redirect is enabled.</string>
 </resources>
