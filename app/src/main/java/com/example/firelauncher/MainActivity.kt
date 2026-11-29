@@ -17,6 +17,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import com.example.firelauncher.core.data.AppRepository
 import com.example.firelauncher.core.data.LauncherPrefs
 import com.example.firelauncher.core.model.LauncherAction
@@ -29,7 +31,7 @@ import com.example.firelauncher.feature.home.HomeHost
 import com.example.firelauncher.feature.home.HomeUi
 import com.example.firelauncher.feature.menu.ContextMenuController
 
-class MainActivity : Activity(), HomeHost {
+class MainActivity : ComponentActivity(), HomeHost {
     override val activity: Activity get() = this
     override var favs: List<Tile> = emptyList(); private set
     override var ps5: Tile? = null; private set
@@ -76,6 +78,10 @@ class MainActivity : Activity(), HomeHost {
                 ui.focusHome()
             },
         )
+
+        onBackPressedDispatcher.addCallback(this) {
+            handleBackPress()
+        }
 
         applyLiveConfigExtras(intent)
         ui = if (look == LauncherPrefs.LOOK_GLASS) GlassUi(this, themeRoot) else HoloUi(this, themeRoot)
@@ -142,8 +148,7 @@ class MainActivity : Activity(), HomeHost {
         return super.onKeyDown(keyCode, event)
     }
 
-    @Deprecated("Home screen has nowhere to go back to.")
-    override fun onBackPressed() {
+    private fun handleBackPress() {
         when {
             menuController.isOpen -> menuController.close()
             appsController.isOpen -> appsController.hide()
@@ -253,7 +258,7 @@ class MainActivity : Activity(), HomeHost {
         )
     }
 
-    private fun launcherSettingsMenu(anchor: View) {
+    private fun launcherSettingsMenu(anchor: View, focusIndex: Int = 0) {
         val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
         val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
         val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
@@ -263,11 +268,13 @@ class MainActivity : Activity(), HomeHost {
         val bootState = getString(if (bootEnabled) R.string.state_on else R.string.state_off)
         val redirectState = getString(if (redirectEnabled) R.string.state_on else R.string.state_off)
         val serviceState = getString(if (serviceActive) R.string.service_active else R.string.service_inactive)
+        val hiddenCount = LauncherPrefs.getHiddenApps(this).size
 
         menuController.show(
             anchor = anchor,
             heading = getString(R.string.launcher_settings_heading, statusText),
-            actions = listOf(
+            focusIndex = focusIndex,
+            actions = listOfNotNull(
                 LauncherAction(R.drawable.ic_right, getString(R.string.boot_launch_status, bootState)) {
                     val next = !bootEnabled
                     LauncherPrefs.setLaunchOnBootEnabled(this, next)
@@ -276,21 +283,31 @@ class MainActivity : Activity(), HomeHost {
                         if (next) R.string.boot_launch_enabled_toast else R.string.boot_launch_disabled_toast,
                         Toast.LENGTH_SHORT,
                     ).show()
-                    launcherSettingsMenu(anchor)
+                    launcherSettingsMenu(anchor, focusIndex = 0)
                 },
                 LauncherAction(R.drawable.ic_pin, getString(R.string.home_redirect_status, redirectState)) {
                     val next = !redirectEnabled
                     LauncherPrefs.setHomeRedirectEnabled(this, next)
+                    val toastRes = when {
+                        next && !serviceActive -> R.string.home_redirect_needs_service_toast
+                        next -> R.string.home_redirect_enabled_toast
+                        else -> R.string.home_redirect_disabled_toast
+                    }
                     Toast.makeText(
                         this,
-                        if (next) R.string.home_redirect_enabled_toast else R.string.home_redirect_disabled_toast,
-                        Toast.LENGTH_SHORT,
+                        toastRes,
+                        if (next && !serviceActive) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                     ).show()
-                    launcherSettingsMenu(anchor)
+                    launcherSettingsMenu(anchor, focusIndex = 1)
                 },
                 LauncherAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
-                    AppRepository.start(this, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    AppRepository.openAccessibilitySettings(this)
                 },
+                LauncherAction(R.drawable.ic_add, getString(R.string.restore_hidden_apps, hiddenCount)) {
+                    LauncherPrefs.clearHiddenApps(this)
+                    Toast.makeText(this, R.string.hidden_apps_restored_toast, Toast.LENGTH_SHORT).show()
+                    launcherSettingsMenu(anchor, focusIndex = 0)
+                }.takeIf { hiddenCount > 0 },
             ),
         )
     }
@@ -344,6 +361,11 @@ class MainActivity : Activity(), HomeHost {
             heading = t.label,
             actions = listOfNotNull(
                 LauncherAction(R.drawable.ic_pin, getString(R.string.add_to_home)) { addFavourite(t) }.takeIf { canAdd },
+                LauncherAction(R.drawable.ic_remove, getString(R.string.hide_from_all_apps)) {
+                    LauncherPrefs.hideApp(this, t.id)
+                    Toast.makeText(this, R.string.app_hidden_toast, Toast.LENGTH_SHORT).show()
+                    appsController.show(pick = false, favourites = favs)
+                }.takeIf { !t.id.startsWith("input:") },
                 appInfo(t),
             ),
         )

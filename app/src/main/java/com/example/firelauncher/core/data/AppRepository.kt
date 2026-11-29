@@ -44,6 +44,21 @@ object AppRepository {
         "in.startv.hotstar",
     )
 
+    private val SYSTEM_HIDDEN_PACKAGES = setOf(
+        "com.amazon.tv.launcher",
+        "com.amazon.vizzini.ftvcds",
+        "com.amazon.ssm",
+        "com.amazon.hedwig",
+        "com.amazon.ftv.profilepicker",
+        "com.amazon.ftv.screensaver",
+        "com.amazon.firetv.troubleshooting",
+        "com.amazon.shoptv.firetv.client",
+        "com.amazon.tahoe",
+        "com.amazon.gamehub",
+        "com.amazon.bueller.photos",
+        "com.android.providers.downloads.ui",
+    )
+
     private fun launchIntent(ctx: Context, pkg: String): Intent? =
         ctx.packageManager.getLeanbackLaunchIntentForPackage(pkg)
             ?: ctx.packageManager.getLaunchIntentForPackage(pkg)
@@ -70,6 +85,7 @@ object AppRepository {
 
     fun apps(ctx: Context): List<Tile> {
         val seen = HashSet<String>()
+        val hidden = LauncherPrefs.getHiddenApps(ctx)
         return listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
             .flatMap { category ->
                 runCatching {
@@ -77,7 +93,7 @@ object AppRepository {
                 }.getOrDefault(emptyList())
             }
             .map { it.activityInfo.packageName }
-            .filter { it != ctx.packageName && seen.add(it) }
+            .filter { it != ctx.packageName && it !in SYSTEM_HIDDEN_PACKAGES && it !in hidden && seen.add(it) }
             .mapNotNull { app(ctx, it) }
             .sortedBy { it.label.lowercase() }
     }
@@ -222,6 +238,26 @@ object AppRepository {
             if (launched) return true
         }
         return false
+    }
+
+    fun openAccessibilitySettings(ctx: Context): Boolean {
+        HomeRedirectAccessibilityService.suppressForSettings()
+        val candidates = listOf(
+            Intent().setClassName(
+                "com.amazon.tv.settings.v2",
+                "com.amazon.tv.settings.v2.accessibility.AccessibilityActivity",
+            ),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching {
+                ctx.startActivity(candidate)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return openSystemSettings(ctx)
     }
 
     fun start(ctx: Context, intent: Intent?): Boolean {

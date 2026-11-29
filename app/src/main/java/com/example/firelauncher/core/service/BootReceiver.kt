@@ -1,5 +1,6 @@
 package com.example.firelauncher.core.service
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,8 +12,8 @@ import com.example.firelauncher.core.data.LauncherPrefs
 
 /**
  * Launches FireLauncher after device boot on Fire OS 7 (Android 9 / API 28) when enabled.
- * Uses a short post-boot delay via [goAsync] so Amazon's own boot sequence settles first,
- * and single-top/reorder flags so duplicate instances are never created.
+ * Fires an initial launch shortly after boot and a follow-up check so Amazon's own boot-time
+ * launcher initialization does not cover FireLauncher.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -25,43 +26,61 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        if (HomeRedirectAccessibilityService.isLauncherVisible()) {
-            Log.i(TAG, "FireLauncher is already visible; skipping duplicate boot launch.")
-            return
-        }
+        Log.i(TAG, "Received $action; launching FireLauncher immediately.")
+        tryLaunch(appCtx, "immediate")
 
-        Log.i(TAG, "Received $action; scheduling FireLauncher startup in ${BOOT_DELAY_MS}ms.")
         val pendingResult = goAsync()
-        Handler(Looper.getMainLooper()).postDelayed({
+        val handler = Handler(Looper.getMainLooper())
+
+        handler.postDelayed({
+            tryLaunch(appCtx, "follow-up-1")
+        }, FOLLOW_UP_1_DELAY_MS)
+
+        handler.postDelayed({
             try {
-                if (!LauncherPrefs.isLaunchOnBootEnabled(appCtx)) {
-                    Log.i(TAG, "Boot launch was disabled before timer fired; skipping.")
-                    return@postDelayed
-                }
-                if (HomeRedirectAccessibilityService.isLauncherVisible()) {
-                    Log.i(TAG, "FireLauncher already came to foreground; skipping boot launch.")
-                    return@postDelayed
-                }
-                val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                    )
-                }
-                appCtx.startActivity(launchIntent)
-                Log.i(TAG, "FireLauncher started successfully after boot.")
-            } catch (t: Throwable) {
-                Log.e(TAG, "Failed to start FireLauncher after boot", t)
+                tryLaunch(appCtx, "follow-up-2")
             } finally {
                 pendingResult.finish()
             }
-        }, BOOT_DELAY_MS)
+        }, FOLLOW_UP_2_DELAY_MS)
+    }
+
+    private fun tryLaunch(appCtx: Context, stage: String) {
+        if (!LauncherPrefs.isLaunchOnBootEnabled(appCtx)) return
+        if (HomeRedirectAccessibilityService.isLauncherVisible()) {
+            Log.i(TAG, "FireLauncher already visible at $stage check; skipping.")
+            return
+        }
+        val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        }
+        runCatching {
+            appCtx.startActivity(launchIntent)
+            Log.i(TAG, "FireLauncher started at $stage boot check via startActivity.")
+        }.onFailure {
+            runCatching {
+                val pi = PendingIntent.getActivity(
+                    appCtx,
+                    0,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                pi.send()
+                Log.i(TAG, "FireLauncher started at $stage boot check via PendingIntent.")
+            }.onFailure { t ->
+                Log.e(TAG, "Failed to start FireLauncher at $stage boot check", t)
+            }
+        }
     }
 
     companion object {
         private const val TAG = "FireLauncherBoot"
-        private const val BOOT_DELAY_MS = 2_000L
+        private const val FOLLOW_UP_1_DELAY_MS = 2_500L
+        private const val FOLLOW_UP_2_DELAY_MS = 5_000L
         private const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
     }
 }

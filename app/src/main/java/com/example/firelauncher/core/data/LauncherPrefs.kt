@@ -18,6 +18,7 @@ object LauncherPrefs {
     private const val KEY_PORT_PREFIX = "port:"
     private const val KEY_HOME_REDIRECT = "home_redirect"
     private const val KEY_BOOT_LAUNCH = "boot_launch"
+    private const val KEY_HIDDEN_APPS = "hidden_apps"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -48,7 +49,7 @@ object LauncherPrefs {
     }
 
     fun isHomeRedirectEnabled(ctx: Context): Boolean =
-        prefs(ctx).getBoolean(KEY_HOME_REDIRECT, false)
+        prefs(ctx).getBoolean(KEY_HOME_REDIRECT, true)
 
     fun setHomeRedirectEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_HOME_REDIRECT, enabled).apply()
@@ -59,5 +60,17 @@ object LauncherPrefs {
 
     fun setLaunchOnBootEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_BOOT_LAUNCH, enabled).apply()
+    }
+
+    fun getHiddenApps(ctx: Context): Set<String> =
+        prefs(ctx).getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet() ?: emptySet()
+
+    fun hideApp(ctx: Context, pkg: String) {
+        val next = getHiddenApps(ctx).toMutableSet().apply { add(pkg) }
+        prefs(ctx).edit().putStringSet(KEY_HIDDEN_APPS, next).apply()
+    }
+
+    fun clearHiddenApps(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_HIDDEN_APPS).apply()
     }
 }

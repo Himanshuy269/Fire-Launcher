@@ -134,15 +134,20 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     }
 
     override fun resume() {
+        var needsArrange = false
         if (launching) {
             launching = false
             warp.alpha = 0f
             flash.alpha = 0f
             stars.calm()
+            needsArrange = true
         }
         // Restore focus to the ring whenever no view in this UI has it.
-        if (!ring.isFocused && cards.none { it.view.isFocused }) focusHome()
-        arrange(false)
+        if (!ring.isFocused && cards.none { it.view.isFocused }) {
+            focusHome()
+        } else if (needsArrange) {
+            arrange(false)
+        }
     }
 
     override fun poke() = stars.poke()

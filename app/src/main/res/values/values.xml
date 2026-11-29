@@ -7,6 +7,10 @@
     <string name="all_apps">All apps</string>
     <string name="add_to_home">Add to home</string>
     <string name="app_info">App info</string>
+    <string name="hide_from_all_apps">Hide from All apps</string>
+    <string name="app_hidden_toast">Hidden from All apps</string>
+    <string name="restore_hidden_apps">Restore hidden apps (%1$d)</string>
+    <string name="hidden_apps_restored_toast">Hidden apps restored</string>
     <string name="remove_from_home">Remove from home</string>
     <string name="move_left">Move left</string>
     <string name="move_right">Move right</string>
@@ -27,6 +31,7 @@
     <string name="service_active">Active</string>
     <string name="service_inactive">Inactive</string>
     <string name="home_redirect_enabled_toast">Home button redirect ON</string>
+    <string name="home_redirect_needs_service_toast">Home redirect ON — enable FireLauncher Accessibility service via ADB if hidden in Settings</string>
     <string name="home_redirect_disabled_toast">Home button redirect OFF</string>
     <string name="boot_launch_enabled_toast">Launch after boot ON</string>
     <string name="boot_launch_disabled_toast">Launch after boot OFF</string>

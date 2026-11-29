@@ -29,7 +29,13 @@ class ContextMenuController(
     val isOpen: Boolean
         get() = menuLayer.visibility == View.VISIBLE
 
-    fun show(anchor: View, heading: String, actions: List<LauncherAction>, restore: View = anchor) {
+    fun show(
+        anchor: View,
+        heading: String,
+        actions: List<LauncherAction>,
+        restore: View = anchor,
+        focusIndex: Int = 0,
+    ) {
         if (actions.isEmpty()) return
         menuRestore = restore
         menuTitle.text = heading
@@ -72,7 +78,7 @@ class ContextMenuController(
         menuCard.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(ease).start()
         menuLayer.alpha = 0f
         menuLayer.animate().alpha(1f).setDuration(180).start()
-        items.first().requestFocus()
+        items[focusIndex.coerceIn(0, items.lastIndex)].requestFocus()
     }
 
     fun close() {

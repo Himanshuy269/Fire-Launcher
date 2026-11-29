@@ -1,7 +1,7 @@
 [versions]
 agp = "9.2.1"
-coreKtx = "1.19.1"
-appcompat = "1.8.0"
+coreKtx = "1.15.0"
+appcompat = "1.7.0"
 kotlin = "2.2.10"
 composeBom = "2024.09.00"
 tvFoundation = "1.0.0-alpha07"
