@@ -28,6 +28,11 @@
     <string name="accessibility_settings_btn">Accessibility settings (%1$s)</string>
     <string name="state_on">ON</string>
     <string name="state_off">OFF</string>
+    <string name="clock_format_status">Clock format: %1$s</string>
+    <string name="clock_24h_label">24H</string>
+    <string name="clock_12h_label">12H</string>
+    <string name="weather_status">Weather summary: %1$s</string>
+    <string name="wifi_default_label">Wi-Fi</string>
     <string name="service_active">Active</string>
     <string name="service_inactive">Inactive</string>
     <string name="home_redirect_enabled_toast">Home button redirect ON</string>
@@ -83,14 +88,12 @@
     <string name="sys_online">FIRE//LAUNCHER · SYS ONLINE</string>
     <string name="holo_menu">MENU</string>
     <string name="holo_launch">Press OK to launch</string>
-    <string name="holo_engaging">Engaging  %1$s</string>
 
     <color name="bg">#02040B</color>
     <color name="panel">#E6050810</color>
     <color name="tile">#1C1C22</color>
     <color name="text">#FFFFFF</color>
     <color name="text_dim">#B3FFFFFF</color>
-    <color name="holo_cyan">#7FE3FF</color>
 
     <dimen name="menu_w">300dp</dimen>
     <dimen name="remote_handle_width">4dp</dimen>
@@ -105,6 +108,7 @@
         <item name="android:focusableInTouchMode">false</item>
         <item name="android:padding">10dp</item>
         <item name="android:scaleType">fitCenter</item>
+        <item name="android:tint">@color/remote_icon_tint</item>
     </style>
 
     <style name="NotificationCountBadge">

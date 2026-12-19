@@ -2,7 +2,6 @@ package com.example.firelauncher.core.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 
 /**
  * Synchronous SharedPreferences persistence for FireLauncher.
@@ -20,6 +19,11 @@ object LauncherPrefs {
     private const val KEY_HOME_REDIRECT = "home_redirect"
     private const val KEY_BOOT_LAUNCH = "boot_launch"
     private const val KEY_HIDDEN_APPS = "hidden_apps"
+    private const val KEY_CLOCK_24H = "clock_24h"
+    private const val KEY_WEATHER_ENABLED = "weather_enabled"
+    private const val KEY_WEATHER_TEXT = "weather_text"
+    private const val KEY_WEATHER_TS = "weather_ts"
+    private const val KEY_LOCATION_ASKED = "location_asked"
     private const val KEY_FLOATING_REMOTE = "floating_remote"
     private const val KEY_FLOATING_REMOTE_Y = "floating_remote_y"
     private const val DEFAULT_REMOTE_Y_FRACTION = 0.5f
@@ -82,13 +86,44 @@ object LauncherPrefs {
         prefs(ctx).getBoolean(KEY_FLOATING_REMOTE, true)
 
     fun setFloatingRemoteEnabled(ctx: Context, enabled: Boolean) {
-        prefs(ctx).edit { putBoolean(KEY_FLOATING_REMOTE, enabled) }
+        prefs(ctx).edit().putBoolean(KEY_FLOATING_REMOTE, enabled).apply()
     }
 
     fun getFloatingRemoteYFraction(ctx: Context): Float =
         prefs(ctx).getFloat(KEY_FLOATING_REMOTE_Y, DEFAULT_REMOTE_Y_FRACTION).coerceIn(0f, 1f)
 
     fun setFloatingRemoteYFraction(ctx: Context, fraction: Float) {
-        prefs(ctx).edit { putFloat(KEY_FLOATING_REMOTE_Y, fraction.coerceIn(0f, 1f)) }
+        prefs(ctx).edit().putFloat(KEY_FLOATING_REMOTE_Y, fraction.coerceIn(0f, 1f)).apply()
+    }
+
+    fun is24HourClock(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_CLOCK_24H, false)
+
+    fun set24HourClock(ctx: Context, use24h: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_CLOCK_24H, use24h).apply()
+    }
+
+    fun isWeatherEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_WEATHER_ENABLED, true)
+
+    fun setWeatherEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_WEATHER_ENABLED, enabled).apply()
+    }
+
+    fun getCachedWeather(ctx: Context): Pair<String?, Long> =
+        prefs(ctx).getString(KEY_WEATHER_TEXT, null) to prefs(ctx).getLong(KEY_WEATHER_TS, 0L)
+
+    fun setCachedWeather(ctx: Context, summary: String, timestampMs: Long) {
+        prefs(ctx).edit()
+            .putString(KEY_WEATHER_TEXT, summary)
+            .putLong(KEY_WEATHER_TS, timestampMs)
+            .apply()
+    }
+
+    fun wasLocationPermissionAsked(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_LOCATION_ASKED, false)
+
+    fun markLocationPermissionAsked(ctx: Context) {
+        prefs(ctx).edit().putBoolean(KEY_LOCATION_ASKED, true).apply()
     }
 }

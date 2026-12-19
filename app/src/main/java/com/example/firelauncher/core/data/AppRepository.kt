@@ -260,6 +260,26 @@ object AppRepository {
         return openSystemSettings(ctx)
     }
 
+    fun openWifiSettings(ctx: Context): Boolean {
+        HomeRedirectAccessibilityService.suppressForSettings()
+        val candidates = listOf(
+            Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent().setClassName(
+                "com.amazon.tv.settings.v2",
+                "com.amazon.tv.settings.v2.tv.network.NetworkActivity",
+            ),
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching {
+                ctx.startActivity(candidate)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return openSystemSettings(ctx)
+    }
+
     fun start(ctx: Context, intent: Intent?): Boolean {
         val action = intent?.action
         if (action == Settings.ACTION_SETTINGS ||

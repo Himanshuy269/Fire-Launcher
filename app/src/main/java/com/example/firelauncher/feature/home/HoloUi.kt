@@ -8,15 +8,20 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextClock
 import android.widget.TextView
 import com.example.firelauncher.R
 import com.example.firelauncher.core.data.AppRepository
+import com.example.firelauncher.core.data.LauncherPrefs
+import com.example.firelauncher.core.data.SystemStatusRepository
 import com.example.firelauncher.core.model.Tile
 import com.example.firelauncher.core.ui.CutCorner
 import com.example.firelauncher.core.ui.Fonts
@@ -53,7 +58,18 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private val flash: View = root.findViewById(R.id.holo_flash)
     private val chipPs5: TextView = root.findViewById(R.id.holo_chip_ps5)
     private val moreChip: TextView = root.findViewById(R.id.holo_chip_more)
+    private val wifiChip: TextView = root.findViewById(R.id.holo_wifi_btn)
     private val menuBadge: TextView = root.findViewById(R.id.holo_menu_badge)
+    private val sysHud: TextView = root.findViewById(R.id.holo_sys)
+    private val timeClock: TextClock = root.findViewById(R.id.holo_time)
+    private val weatherHud: TextView = root.findViewById(R.id.holo_weather)
+    private val hudHandler = Handler(Looper.getMainLooper())
+    private val hudTicker = object : Runnable {
+        override fun run() {
+            sysHud.text = SystemStatusRepository.buildHudLine(a)
+            hudHandler.postDelayed(this, HUD_REFRESH_MS)
+        }
+    }
     private val mono = Fonts.mono(a)
     private var tiles = listOf<Tile>()
     private var cards = listOf<Card>()
@@ -61,8 +77,8 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private var launching = false
 
     init {
-        listOf(R.id.holo_sys, R.id.holo_date, R.id.holo_hint).forEach { root.findViewById<TextView>(it).typeface = mono }
-        root.findViewById<TextView>(R.id.holo_time).apply {
+        listOf(R.id.holo_sys, R.id.holo_weather, R.id.holo_date, R.id.holo_hint).forEach { root.findViewById<TextView>(it).typeface = mono }
+        timeClock.apply {
             typeface = Fonts.orbitron(a, 500)
             setShadowLayer(a.dp(6).toFloat(), 0f, 0f, 0x9978DCFF.toInt())
         }
@@ -101,6 +117,17 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
             host.openPs5()
         }
         chip(moreChip, R.drawable.ic_grid, CYAN, "MENU", { "ALL APPS · SETTINGS · THEME" }) { host.moreMenu(moreChip) }
+        chip(
+            wifiChip,
+            R.drawable.ic_wifi,
+            CYAN,
+            "WI-FI",
+            { "${wifiChip.text} · OK FOR WI-FI SETTINGS" },
+        ) { AppRepository.openWifiSettings(a) }
+        moreChip.nextFocusRightId = R.id.holo_wifi_btn
+        wifiChip.nextFocusLeftId = R.id.holo_chip_more
+        wifiChip.nextFocusUpId = R.id.holo_ring
+        wifiChip.nextFocusDownId = R.id.holo_wifi_btn
     }
 
     override fun render(focus: Int) {
@@ -127,14 +154,19 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     override fun start() {
         stars.poke()
         arrange(false)
+        refreshStatus()
+        hudHandler.removeCallbacks(hudTicker)
+        hudHandler.postDelayed(hudTicker, HUD_REFRESH_MS)
     }
 
     override fun stop() {
+        hudHandler.removeCallbacks(hudTicker)
         stars.pause()
         cards.forEach { it.shine.run(false) }
     }
 
     override fun resume() {
+        refreshStatus()
         var needsArrange = false
         if (launching) {
             launching = false
@@ -144,7 +176,9 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
             needsArrange = true
         }
         // Restore focus to the ring whenever no view in this UI has it.
-        if (!ring.isFocused && cards.none { it.view.isFocused }) {
+        if (!ring.isFocused && cards.none { it.view.isFocused } &&
+            !moreChip.isFocused && !chipPs5.isFocused && !wifiChip.isFocused
+        ) {
             focusHome()
         } else if (needsArrange) {
             arrange(false)
@@ -152,6 +186,26 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     }
 
     override fun poke() = stars.poke()
+
+    override fun refreshStatus() {
+        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm" else "h:mm a"
+        timeClock.format12Hour = fmt
+        timeClock.format24Hour = fmt
+        sysHud.text = SystemStatusRepository.buildHudLine(a)
+        val wifi = SystemStatusRepository.wifiStatus(a)
+        wifiChip.text = wifi.name
+        wifiChip.alpha = if (wifi.connected) 1f else 0.65f
+        SystemStatusRepository.fetchWeatherAsync(a) { summary ->
+            weatherHud.post {
+                if (summary.isNullOrBlank()) {
+                    weatherHud.visibility = View.GONE
+                } else {
+                    weatherHud.text = "$summary ·"
+                    weatherHud.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
 
     override fun updateNotificationBadge(count: Int) {
         val safeCount = count.coerceAtLeast(0)
@@ -308,6 +362,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private companion object {
         const val ADD_ID = "add"
         const val STEP = 28f
+        const val HUD_REFRESH_MS = 5_000L
         val CYAN = 0xFF7FE3FF.toInt()
         val PS_BLUE = 0xFF0A84FF.toInt()
     }

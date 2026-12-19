@@ -15,7 +15,9 @@ param(
     [string]$Action,
     [string]$Ip = "",
     [ValidateSet("holo", "glass")]
-    [string]$Look = "holo"
+    [string]$Look = "holo",
+    [ValidateSet("release", "debug")]
+    [string]$Variant = "release"
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,7 +25,8 @@ $Pkg = "com.example.firelauncher"
 $Activity = "$Pkg/.MainActivity"
 $Service = "$Pkg/$Pkg.core.service.HomeRedirectAccessibilityService"
 $NotifListener = "$Pkg/$Pkg.core.service.LauncherNotificationListenerService"
-$ApkPath = "app\build\outputs\apk\debug\app-debug.apk"
+$ApkPath = if ($Variant -eq "debug") { "app\build\outputs\apk\debug\app-debug.apk" } else { "app\build\outputs\apk\release\app-release.apk" }
+$GradleTask = if ($Variant -eq "debug") { "assembleDebug" } else { "assembleRelease" }
 
 function Resolve-Adb {
     $cmd = Get-Command adb -ErrorAction SilentlyContinue
@@ -58,7 +61,7 @@ function Enable-AccessibilityService {
 
 switch ($Action) {
     "build" {
-        .\gradlew.bat assembleDebug
+        .\gradlew.bat $GradleTask
         Write-Host "APK ready: $ApkPath"
     }
     "connect" {
@@ -71,7 +74,7 @@ switch ($Action) {
     "install" {
         $adb = Resolve-Adb
         $serial = Get-TargetSerial
-        .\gradlew.bat assembleDebug
+        .\gradlew.bat $GradleTask
         & $adb -s $serial install -r $ApkPath
         & $adb -s $serial shell am start -n $Activity
     }

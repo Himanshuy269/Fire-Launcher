@@ -22,6 +22,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
@@ -30,9 +31,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-}
 
-dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/*.version",
+                "/META-INF/*.kotlin_module",
+                "/DebugProbesKt.bin",
+                "/kotlin-tooling-metadata.json",
+            )
+        }
+    }
 }

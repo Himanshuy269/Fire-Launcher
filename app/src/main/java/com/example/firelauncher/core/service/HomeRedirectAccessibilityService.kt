@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -21,9 +22,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Listens for Amazon's stock Home screen ([AMAZON_LAUNCHER_PKG]) entering the foreground
- * on Fire OS and brings [MainActivity] forward when Home Button Redirect is enabled.
- *
- * Does not disable, uninstall, or modify Amazon's system launcher.
+ * on Fire OS and brings [MainActivity] forward with sparse, bounded retries when Home Button
+ * Redirect is enabled. Also provides global Back/Home actions and center-tap gestures for the
+ * Floating Edge Remote.
  */
 class HomeRedirectAccessibilityService : AccessibilityService() {
 
@@ -31,24 +32,16 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
     private var lastRedirectElapsedMs: Long = 0L
     private var currentForegroundPkg: String? = null
     private var currentForegroundCls: String? = null
-    private var retryCount: Int = 0
+    private var retryIndex: Int = 0
 
-    private val delayedRedirectRunnable = object : Runnable {
-        override fun run() {
-            if (!LauncherPrefs.isHomeRedirectEnabled(this@HomeRedirectAccessibilityService)) return
-            if (launcherVisible) return
-            if (!isAmazonHomeWindow(currentForegroundPkg, currentForegroundCls)) return
-            if (SystemClock.elapsedRealtime() < suppressUntilElapsedMs) return
-            if (retryCount >= MAX_REDIRECT_RETRIES) return
+    private val delayedRedirectRunnable = Runnable {
+        if (!LauncherPrefs.isHomeRedirectEnabled(this)) return@Runnable
+        if (launcherVisible || !isInteractive()) return@Runnable
+        if (!isAmazonHomeWindow(currentForegroundPkg, currentForegroundCls)) return@Runnable
+        if (SystemClock.elapsedRealtime() < suppressUntilElapsedMs) return@Runnable
 
-            retryCount++
-            Log.i(TAG, "Post-cooldown redirect #$retryCount to FireLauncher (from $currentForegroundCls).")
-            bringFireLauncherToFront()
-
-            if (!launcherVisible && isAmazonHomeWindow(currentForegroundPkg, currentForegroundCls) && retryCount < MAX_REDIRECT_RETRIES) {
-                handler.postDelayed(this, RETRY_INTERVAL_MS)
-            }
-        }
+        bringFireLauncherToFront()
+        scheduleNextRetry()
     }
 
     override fun onServiceConnected() {
@@ -59,23 +52,23 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
             val info = serviceInfo ?: AccessibilityServiceInfo()
             info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            info.notificationTimeout = 50
+            info.notificationTimeout = 100
             serviceInfo = info
         }
-        Log.i(TAG, "HomeRedirectAccessibilityService connected.")
-        FloatingRemoteManager.syncServiceState(this)
+        FloatingRemoteService.syncState(this)
         notifyStateListeners()
 
-        // Backup boot-launch trigger: if the device just booted and Launch after boot is ON,
-        // bring FireLauncher up immediately without waiting for BOOT_COMPLETED timers.
+        // Single delayed boot fallback if BOOT_COMPLETED did not already launch FireLauncher.
         if (!bootLaunchTriggered &&
             SystemClock.elapsedRealtime() < BOOT_WINDOW_MS &&
-            LauncherPrefs.isLaunchOnBootEnabled(this) &&
-            !launcherVisible
+            LauncherPrefs.isLaunchOnBootEnabled(this)
         ) {
             bootLaunchTriggered = true
-            Log.i(TAG, "Boot-window immediate backup launch of FireLauncher.")
-            bringFireLauncherToFront()
+            handler.postDelayed({
+                if (!launcherVisible && isInteractive() && LauncherPrefs.isLaunchOnBootEnabled(this)) {
+                    bringFireLauncherToFront()
+                }
+            }, BOOT_FALLBACK_DELAY_MS)
         }
     }
 
@@ -84,19 +77,15 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
         serviceConnected = false
         handler.removeCallbacks(delayedRedirectRunnable)
         notifyStateListeners()
-        Log.w(TAG, "HomeRedirectAccessibilityService unbound/disconnected.")
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString().orEmpty()
 
-        // Ignore transient system overlays (volume HUD, IME, SystemUI) so they don't clear
-        // the active Amazon Home state or cancel an in-flight redirect retry loop.
         if (pkg in TRANSIENT_OVERLAY_PACKAGES) return
 
         currentForegroundPkg = pkg
@@ -104,53 +93,53 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
 
         if (pkg == packageName) {
             launcherVisible = true
-            inSettingsSession = false
-            retryCount = 0
+            retryIndex = 0
             handler.removeCallbacks(delayedRedirectRunnable)
             return
         }
 
-        // Another package is now the foreground window, so FireLauncher is no longer on top.
         launcherVisible = false
 
-        // Never redirect away while a Settings package/class is the active foreground window.
-        if (pkg in SETTINGS_PACKAGES || isSettingsClass(cls)) {
-            retryCount = 0
+        if (pkg in SETTINGS_PACKAGES || isSettingsClass(cls) || !isInteractive()) {
+            retryIndex = 0
             handler.removeCallbacks(delayedRedirectRunnable)
             return
         }
 
-        if (!LauncherPrefs.isHomeRedirectEnabled(this)) return
-        if (!isAmazonHomeWindow(pkg, cls)) {
-            retryCount = 0
+        if (!LauncherPrefs.isHomeRedirectEnabled(this) || !isAmazonHomeWindow(pkg, cls)) {
+            retryIndex = 0
             handler.removeCallbacks(delayedRedirectRunnable)
             return
         }
 
         val now = SystemClock.elapsedRealtime()
-        if (now < suppressUntilElapsedMs) return
-        if (now - lastRedirectElapsedMs < REDIRECT_DEBOUNCE_MS) return
+        if (now < suppressUntilElapsedMs || now - lastRedirectElapsedMs < REDIRECT_DEBOUNCE_MS) return
 
         lastRedirectElapsedMs = now
-        retryCount = 0
-        Log.i(TAG, "Detected Amazon Home ($pkg/$cls) in foreground; redirecting to FireLauncher.")
-        bringFireLauncherToFront()
-
+        retryIndex = 0
         handler.removeCallbacks(delayedRedirectRunnable)
-        handler.postDelayed(delayedRedirectRunnable, RETRY_INTERVAL_MS)
+        bringFireLauncherToFront()
+        scheduleNextRetry()
     }
 
-    override fun onInterrupt() {
-        Log.w(TAG, "HomeRedirectAccessibilityService interrupted.")
-    }
+    override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
         serviceConnected = false
-        handler.removeCallbacks(delayedRedirectRunnable)
+        handler.removeCallbacksAndMessages(null)
         notifyStateListeners()
         super.onDestroy()
     }
+
+    private fun scheduleNextRetry() {
+        if (retryIndex >= RETRY_DELAYS_MS.size) return
+        val delay = RETRY_DELAYS_MS[retryIndex++]
+        handler.postDelayed(delayedRedirectRunnable, delay)
+    }
+
+    private fun isInteractive(): Boolean =
+        runCatching { getSystemService(PowerManager::class.java)?.isInteractive != false }.getOrDefault(true)
 
     private fun isSettingsClass(cls: String): Boolean =
         cls.contains("Settings", ignoreCase = true) ||
@@ -160,12 +149,8 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
             cls.contains("Setup", ignoreCase = true) ||
             cls.contains("Account", ignoreCase = true)
 
-    private fun isAmazonHomeWindow(pkg: String?, cls: String?): Boolean {
-        if (pkg != AMAZON_LAUNCHER_PKG) return false
-        val className = cls.orEmpty()
-        if (isSettingsClass(className)) return false
-        return true
-    }
+    private fun isAmazonHomeWindow(pkg: String?, cls: String?): Boolean =
+        pkg == AMAZON_LAUNCHER_PKG && !isSettingsClass(cls.orEmpty())
 
     private fun bringFireLauncherToFront() {
         val intent = Intent(this, MainActivity::class.java).apply {
@@ -179,15 +164,14 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
             startActivity(intent)
         }.onFailure {
             runCatching {
-                val pendingIntent = PendingIntent.getActivity(
+                PendingIntent.getActivity(
                     this,
                     0,
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                pendingIntent.send()
+                ).send()
             }.onFailure { t ->
-                Log.e(TAG, "Failed to bring FireLauncher to front", t)
+                Log.w(TAG, "Failed to bring FireLauncher to front", t)
             }
         }
     }
@@ -195,17 +179,18 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "HomeRedirectA11y"
         private const val AMAZON_LAUNCHER_PKG = "com.amazon.tv.launcher"
-        private const val REDIRECT_DEBOUNCE_MS = 80L
-        private const val RETRY_INTERVAL_MS = 100L
-        private const val MAX_REDIRECT_RETRIES = 60
-        private const val BOOT_WINDOW_MS = 120_000L
+        private const val REDIRECT_DEBOUNCE_MS = 400L
+        private const val BOOT_WINDOW_MS = 90_000L
+        private const val BOOT_FALLBACK_DELAY_MS = 1_500L
         private const val SETTINGS_TRANSITION_GRACE_MS = 2_000L
+        private val RETRY_DELAYS_MS = longArrayOf(500L, 1_400L)
 
         private val TRANSIENT_OVERLAY_PACKAGES = setOf(
             "com.android.systemui",
             "android",
             "com.amazon.tv.ime",
             "com.google.android.inputmethod.latin",
+            "com.amazon.ftv.screensaver",
         )
 
         private val SETTINGS_PACKAGES = setOf(
@@ -228,10 +213,7 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
         private var serviceConnected: Boolean = false
 
         @Volatile
-        private var inSettingsSession: Boolean = false
-
-        @Volatile
-        private var bootLaunchTriggered: Boolean = false
+        internal var bootLaunchTriggered: Boolean = false
 
         private val mainHandler = Handler(Looper.getMainLooper())
         private val stateListeners = CopyOnWriteArraySet<() -> Unit>()
@@ -257,34 +239,23 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
 
         fun performHome(): Boolean = performGlobal(GLOBAL_ACTION_HOME)
 
-        fun performRecents(): Boolean = performGlobal(GLOBAL_ACTION_RECENTS)
-
         fun performCenterTap(screenWidth: Int, screenHeight: Int): Boolean {
             val service = activeInstance ?: return false
             if (screenWidth <= 0 || screenHeight <= 0) return false
-            val tapPath = Path().apply {
-                moveTo(screenWidth / 2f, screenHeight / 2f)
-            }
+            val tapPath = Path().apply { moveTo(screenWidth / 2f, screenHeight / 2f) }
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(tapPath, 0L, 60L))
                 .build()
-            return runCatching {
-                service.dispatchGesture(gesture, null, null)
-            }.onFailure {
-                Log.w(TAG, "dispatchGesture failed", it)
-            }.getOrDefault(false)
+            return runCatching { service.dispatchGesture(gesture, null, null) }.getOrDefault(false)
         }
 
         private fun performGlobal(action: Int): Boolean {
             val service = activeInstance ?: return false
-            return runCatching { service.performGlobalAction(action) }
-                .onFailure { Log.w(TAG, "performGlobalAction($action) failed", it) }
-                .getOrDefault(false)
+            return runCatching { service.performGlobalAction(action) }.getOrDefault(false)
         }
 
         fun setLauncherVisible(visible: Boolean) {
             launcherVisible = visible
-            if (visible) inSettingsSession = false
         }
 
         fun isLauncherVisible(): Boolean = launcherVisible
@@ -294,7 +265,7 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
             suppressUntilElapsedMs = SystemClock.elapsedRealtime() + durationMs
         }
 
-        /** Verifies live AccessibilityService state on the device (never cached across APK updates). */
+        /** Verifies live AccessibilityService state on the device. */
         fun isServiceEnabled(context: Context): Boolean {
             if (serviceConnected) return true
 

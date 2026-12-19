@@ -7,8 +7,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.view.isNotEmpty
-import androidx.core.view.isVisible
 import com.example.firelauncher.R
 import com.example.firelauncher.core.data.NotificationRepository
 import com.example.firelauncher.core.model.NotificationItem
@@ -30,7 +28,7 @@ class NotificationsPanelController(
     private val onUiStartAndFocus: () -> Unit,
 ) {
     val isOpen: Boolean
-        get() = panel.isVisible
+        get() = panel.visibility == View.VISIBLE
 
     init {
         accessBtn.setOnClickListener {
@@ -93,7 +91,7 @@ class NotificationsPanelController(
         if (requestInitialFocus) {
             val firstTarget = when {
                 !granted -> accessBtn
-                listContainer.isNotEmpty() -> listContainer.getChildAt(0).findViewById(R.id.notif_main)
+                listContainer.childCount > 0 -> listContainer.getChildAt(0).findViewById(R.id.notif_main)
                 else -> closeBtn
             }
             firstTarget?.requestFocus()

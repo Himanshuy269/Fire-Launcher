@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -20,6 +19,7 @@ import android.widget.FrameLayout
 import com.example.firelauncher.R
 import com.example.firelauncher.core.data.LauncherPrefs
 import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
+import com.example.firelauncher.core.ui.displayBounds
 import com.example.firelauncher.core.ui.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -68,8 +68,7 @@ class FloatingRemoteOverlay(
         if (isOverlayShowing()) return
         if (rootView != null) hide()
 
-        val themedContext = ContextThemeWrapper(context, R.style.Theme_Home)
-        val root = LayoutInflater.from(themedContext).inflate(R.layout.floating_remote_overlay, null)
+        val root = LayoutInflater.from(context).inflate(R.layout.floating_remote_overlay, null)
         val panel = root.findViewById<View>(R.id.remote_panel)
         val target = root.findViewById<View>(R.id.remote_handle_target)
         val pill = root.findViewById<View>(R.id.remote_handle_pill)
@@ -118,6 +117,8 @@ class FloatingRemoteOverlay(
 
     fun hide() {
         cancelAutoCollapse()
+        mainHandler.removeCallbacksAndMessages(null)
+        actionHandler.release()
         HomeRedirectAccessibilityService.removeStateListener(accessibilityListener)
         animationToken++
         panelView?.animate()?.cancel()
@@ -277,10 +278,14 @@ class FloatingRemoteOverlay(
             btn.setOnHoverListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_HOVER_ENTER -> {
+                        v.isHovered = true
+                        v.isSelected = true
                         v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(100).start()
                         if (isExpanded) scheduleAutoCollapse()
                     }
                     MotionEvent.ACTION_HOVER_EXIT -> {
+                        v.isHovered = false
+                        v.isSelected = false
                         v.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
                     }
                 }
@@ -329,6 +334,7 @@ class FloatingRemoteOverlay(
         isExpanded = true
         animationToken++
         panel.animate().cancel()
+        resetPanelButtonStates(panel)
         panel.visibility = View.VISIBLE
         updateAccessibilityButtonStates()
 
@@ -378,6 +384,7 @@ class FloatingRemoteOverlay(
         if (isExpanded || panel.visibility != View.VISIBLE) return
         animationToken++
         panel.animate().cancel()
+        resetPanelButtonStates(panel)
         panel.visibility = View.GONE
         panel.alpha = 1f
         panel.translationX = 0f
@@ -468,6 +475,17 @@ class FloatingRemoteOverlay(
         }
     }
 
+    private fun resetPanelButtonStates(panel: View) {
+        val group = panel as? android.view.ViewGroup ?: return
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            child.isHovered = false
+            child.isSelected = false
+            child.scaleX = 1f
+            child.scaleY = 1f
+        }
+    }
+
     private fun updateAccessibilityButtonStates() {
         val alpha = if (actionHandler.isAccessibilityReady()) 1f else 0.45f
         backBtn?.alpha = alpha
@@ -481,7 +499,7 @@ class FloatingRemoteOverlay(
         return view.measuredWidth to view.measuredHeight
     }
 
-    private fun screenSize(): Pair<Int, Int> = displayScreenSize(context, windowManager)
+    private fun screenSize(): Pair<Int, Int> = context.displayBounds(windowManager)
 
     private companion object {
         const val TAG = "FloatingRemoteOverlay"

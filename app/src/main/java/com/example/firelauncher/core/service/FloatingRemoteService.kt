@@ -10,21 +10,24 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
+import android.util.Log
 import android.view.Display
 import com.example.firelauncher.MainActivity
 import com.example.firelauncher.R
+import com.example.firelauncher.core.data.AppRepository
 import com.example.firelauncher.core.data.LauncherPrefs
 import com.example.firelauncher.feature.remote.FloatingRemoteActionHandler
 import com.example.firelauncher.feature.remote.FloatingRemoteOverlay
 
 /**
- * Foreground service hosting the system-wide [FloatingRemoteOverlay] so it remains active
- * across application switches (YouTube, Netflix, Prime Video, etc.) and survives Fire TV
- * background memory pressure.
+ * Foreground service hosting the system-wide [FloatingRemoteOverlay] and coordinating
+ * `SYSTEM_ALERT_WINDOW` permission checks, lifecycle sync, and Settings guidance.
  */
 class FloatingRemoteService : Service() {
 
@@ -80,6 +83,7 @@ class FloatingRemoteService : Service() {
     override fun onDestroy() {
         displayManager?.unregisterDisplayListener(displayListener)
         displayManager = null
+        mainHandler.removeCallbacksAndMessages(null)
         overlay?.hide()
         overlay = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -87,7 +91,7 @@ class FloatingRemoteService : Service() {
     }
 
     private fun shouldRun(): Boolean =
-        LauncherPrefs.isFloatingRemoteEnabled(this) && FloatingRemoteManager.canDrawOverlays(this)
+        LauncherPrefs.isFloatingRemoteEnabled(this) && canDrawOverlays(this)
 
     private fun startForegroundCompat() {
         ensureNotificationChannel()
@@ -107,6 +111,7 @@ class FloatingRemoteService : Service() {
             .setContentText(getString(R.string.remote_notification_text))
             .setContentIntent(pendingIntent)
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
 
@@ -136,12 +141,75 @@ class FloatingRemoteService : Service() {
         nm.createNotificationChannel(channel)
     }
 
+    enum class OverlaySettingsResult {
+        OPENED_OVERLAY_SETTINGS,
+        OPENED_FALLBACK_SETTINGS,
+        FAILED,
+    }
+
     companion object {
         const val ACTION_STOP = "com.example.firelauncher.action.STOP_FLOATING_REMOTE"
+        private const val TAG = "FloatingRemoteService"
         private const val CHANNEL_ID = "floating_remote_channel"
         private const val NOTIFICATION_ID = 4102
 
-        fun startIntent(context: Context): Intent =
-            Intent(context, FloatingRemoteService::class.java)
+        fun canDrawOverlays(context: Context): Boolean =
+            runCatching { Settings.canDrawOverlays(context.applicationContext) }.getOrDefault(false)
+
+        fun syncState(context: Context) {
+            val appCtx = context.applicationContext
+            val shouldRun = LauncherPrefs.isFloatingRemoteEnabled(appCtx) && canDrawOverlays(appCtx)
+            if (!shouldRun) {
+                stop(appCtx)
+                return
+            }
+
+            runCatching {
+                appCtx.startForegroundService(Intent(appCtx, FloatingRemoteService::class.java))
+            }.onFailure { t ->
+                Log.w(TAG, "Failed to start FloatingRemoteService", t)
+            }
+        }
+
+        fun stop(context: Context) {
+            val appCtx = context.applicationContext
+            runCatching {
+                appCtx.stopService(Intent(appCtx, FloatingRemoteService::class.java))
+            }.onFailure { t ->
+                Log.w(TAG, "Failed to stop FloatingRemoteService", t)
+            }
+        }
+
+        fun openOverlayPermissionSettings(context: Context): OverlaySettingsResult {
+            HomeRedirectAccessibilityService.suppressForSettings()
+
+            val primaryIntents = listOf(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            )
+            for (intent in primaryIntents) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) {
+                    return OverlaySettingsResult.OPENED_OVERLAY_SETTINGS
+                }
+            }
+
+            val details = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(details); true }.getOrDefault(false)) {
+                return OverlaySettingsResult.OPENED_FALLBACK_SETTINGS
+            }
+
+            return if (AppRepository.openSystemSettings(context)) {
+                OverlaySettingsResult.OPENED_FALLBACK_SETTINGS
+            } else {
+                OverlaySettingsResult.FAILED
+            }
+        }
     }
 }

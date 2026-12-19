@@ -21,9 +21,12 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import com.example.firelauncher.R
 import com.example.firelauncher.core.data.AppRepository
+import com.example.firelauncher.core.data.LauncherPrefs
+import com.example.firelauncher.core.data.SystemStatusRepository
 import com.example.firelauncher.core.model.Tile
 import com.example.firelauncher.core.ui.Aurora
 import com.example.firelauncher.core.ui.Shine
@@ -45,6 +48,11 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     private val ps5Card: View = root.findViewById(R.id.glass_ps5)
     private val zoom: ImageView = root.findViewById(R.id.glass_zoom)
     private val aurora: Aurora = root.findViewById(R.id.glass_aurora)
+    private val timeClock: TextClock = root.findViewById(R.id.glass_time)
+    private val weatherText: TextView = root.findViewById(R.id.glass_weather)
+    private val wifiBtn: View = root.findViewById(R.id.glass_wifi_btn)
+    private val wifiIcon: ImageView = root.findViewById(R.id.glass_wifi_icon)
+    private val wifiName: TextView = root.findViewById(R.id.glass_wifi_name)
     private var slots = listOf<View>()
     private var menuBadge: TextView? = null
     private var notificationCount = 0
@@ -54,6 +62,15 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         scene.cameraDistance = 20000 * a.resources.displayMetrics.density
 
         card(ps5Card, PS_BLUE, 0f) { host.openPs5() }
+        wifiBtn.setOnClickListener { AppRepository.openWifiSettings(a) }
+        wifiBtn.onFocusChangeListener = View.OnFocusChangeListener { v, focused ->
+            val s = if (focused) 1.08f else 1f
+            v.animate().scaleX(s).scaleY(s).setDuration(200).setInterpolator(ease).withLayer().start()
+            if (focused) {
+                aurora.setAccent(0xFF7FE3FF.toInt())
+                tilt(1f, up = false)
+            }
+        }
     }
 
     override fun render(focus: Int) {
@@ -68,6 +85,9 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         ps5Card.visibility = if (host.ps5 != null) View.VISIBLE else View.GONE
         root.findViewById<TextView>(R.id.glass_ps5_sub).text = a.getString(R.string.ps5_ready, host.ps5?.port ?: "")
         slots.forEach { it.nextFocusUpId = if (host.ps5 != null) R.id.glass_ps5 else it.id }
+        slots.lastOrNull()?.nextFocusRightId = R.id.glass_wifi_btn
+        wifiBtn.nextFocusLeftId = slots.lastOrNull()?.id ?: R.id.glass_wifi_btn
+        wifiBtn.nextFocusUpId = if (host.ps5 != null) R.id.glass_ps5 else R.id.glass_wifi_btn
         ps5Card.nextFocusDownId = slots.first().id
         if (focus >= 0) slots[focus.coerceIn(0, apps.lastIndex)].requestFocus() else magnify()
     }
@@ -76,7 +96,10 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
         slots.firstOrNull()?.requestFocus()
     }
 
-    override fun start() = aurora.poke()
+    override fun start() {
+        aurora.poke()
+        refreshStatus()
+    }
 
     override fun stop() {
         aurora.pause()
@@ -89,6 +112,26 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
 
     override fun poke() = aurora.poke()
 
+    override fun refreshStatus() {
+        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm" else "h:mm a"
+        timeClock.format12Hour = fmt
+        timeClock.format24Hour = fmt
+        val wifi = SystemStatusRepository.wifiStatus(a)
+        wifiName.text = wifi.name
+        wifiIcon.alpha = if (wifi.connected) 1f else 0.5f
+        wifiName.alpha = if (wifi.connected) 1f else 0.65f
+        SystemStatusRepository.fetchWeatherAsync(a) { summary ->
+            weatherText.post {
+                if (summary.isNullOrBlank()) {
+                    weatherText.visibility = View.GONE
+                } else {
+                    weatherText.text = summary
+                    weatherText.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
     override fun updateNotificationBadge(count: Int) {
         notificationCount = count.coerceAtLeast(0)
         applyNotificationBadge()
@@ -97,6 +140,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     fun menuAnchor(): View = slots.lastOrNull() ?: dock
 
     override fun resume() {
+        refreshStatus()
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         root.findViewById<TextView>(R.id.glass_greet).setText(when (h) {
             in 5..11 -> R.string.morning
@@ -108,7 +152,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
             launching = false
             zoom.visibility = View.GONE
         }
-        if (slots.none { it.isFocused } && !ps5Card.isFocused) {
+        if (slots.none { it.isFocused } && !ps5Card.isFocused && !wifiBtn.isFocused) {
             focusHome()
         }
     }

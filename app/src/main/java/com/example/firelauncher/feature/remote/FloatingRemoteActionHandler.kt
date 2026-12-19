@@ -2,21 +2,19 @@ package com.example.firelauncher.feature.remote
 
 import android.content.ComponentName
 import android.content.Context
-import android.graphics.Point
 import android.media.AudioManager
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
-import android.view.WindowManager
 import android.widget.Toast
 import com.example.firelauncher.R
 import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
 import com.example.firelauncher.core.service.LauncherNotificationListenerService
+import com.example.firelauncher.core.ui.displayBounds
 
 /**
  * Executes global system navigation, media play/pause, screen-tap player wake gestures,
@@ -77,8 +75,7 @@ class FloatingRemoteActionHandler {
             showThrottledToast(context, R.string.remote_accessibility_needed_toast, Toast.LENGTH_LONG)
             return false
         }
-        val wm = context.getSystemService(WindowManager::class.java) ?: return false
-        val (w, h) = displayScreenSize(context, wm)
+        val (w, h) = context.displayBounds()
         val ok = HomeRedirectAccessibilityService.performCenterTap(w, h)
         if (!ok) {
             showThrottledToast(context, R.string.remote_gesture_unsupported_toast, Toast.LENGTH_SHORT)
@@ -101,6 +98,12 @@ class FloatingRemoteActionHandler {
         }.onFailure { t ->
             Log.w(TAG, "Failed to adjust media volume (direction=$direction)", t)
         }
+    }
+
+    fun release() {
+        mainHandler.removeCallbacksAndMessages(null)
+        activeToast?.cancel()
+        activeToast = null
     }
 
     private fun tryDispatchViaMediaSession(context: Context): Boolean {
@@ -160,21 +163,4 @@ class FloatingRemoteActionHandler {
         const val TAG = "FloatingRemoteAction"
         const val TOAST_THROTTLE_MS = 2_000L
     }
-}
-
-internal fun displayScreenSize(context: Context, windowManager: WindowManager): Pair<Int, Int> {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val bounds = windowManager.maximumWindowMetrics.bounds
-        if (bounds.width() > 0 && bounds.height() > 0) {
-            return bounds.width() to bounds.height()
-        }
-    }
-    @Suppress("DEPRECATION")
-    val display = windowManager.defaultDisplay
-    val size = Point()
-    @Suppress("DEPRECATION")
-    display?.getRealSize(size)
-    if (size.x > 0 && size.y > 0) return size.x to size.y
-    val dm = context.resources.displayMetrics
-    return dm.widthPixels to dm.heightPixels
 }

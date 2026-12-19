@@ -48,17 +48,17 @@ A lightweight, ad-free custom launcher built specifically for **Amazon Fire TV S
 ## Build & Install
 
 ```powershell
-# Build debug APK
-.\gradlew.bat assembleDebug
+# Build compact R8-minified release APK (~217 KB)
+.\gradlew.bat assembleRelease
 
 # Connect to your Fire TV over ADB (replace with your TV's IP)
 adb connect 192.168.1.5:5555
 
 # Install FireLauncher
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb install -r app\build\outputs\apk\release\app-release.apk
 ```
 
-Or use the included PowerShell helper (`scripts/firetv.ps1`):
+Or use the included PowerShell helper (`scripts/firetv.ps1`, which builds and installs the compact release APK by default, or pass `-Variant debug` for debug):
 
 ```powershell
 .\scripts\firetv.ps1 -Action connect -Ip <FIRE_TV_IP>

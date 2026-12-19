@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.provider.Settings
-import androidx.appcompat.content.res.AppCompatResources
 import com.example.firelauncher.R
 import com.example.firelauncher.core.model.NotificationItem
 import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
@@ -75,7 +74,7 @@ object NotificationRepository {
 
     fun loadAppIcon(context: Context, pkg: String): Drawable? =
         runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull()
-            ?: runCatching { AppCompatResources.getDrawable(context, R.drawable.ic_notifications) }.getOrNull()
+            ?: runCatching { context.getDrawable(R.drawable.ic_notifications) }.getOrNull()
 
     fun openNotificationListenerSettings(context: Context): ListenerSettingsResult {
         HomeRedirectAccessibilityService.suppressForSettings()

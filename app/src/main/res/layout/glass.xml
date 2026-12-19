@@ -23,6 +23,7 @@
             android:textSize="11sp" />
 
         <TextClock
+            android:id="@+id/glass_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-thin"
@@ -40,6 +41,17 @@
             android:format24Hour="EEEE, d MMMM"
             android:textColor="#BFFFFFFF"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/glass_weather"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.1"
+            android:textColor="#D9FFFFFF"
+            android:textSize="17sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <FrameLayout
@@ -98,6 +110,45 @@
             android:paddingTop="9dp"
             android:paddingEnd="8dp"
             android:paddingBottom="9dp" />
+
+        <LinearLayout
+            android:id="@+id/glass_wifi_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="28dp"
+            android:layout_marginBottom="40dp"
+            android:background="@drawable/glass_wifi_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:id="@+id/glass_wifi_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_wifi"
+                android:tint="@color/text" />
+
+            <TextView
+                android:id="@+id/glass_wifi_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxWidth="115dp"
+                android:singleLine="true"
+                android:text="@string/wifi_default_label"
+                android:textColor="@color/text"
+                android:textSize="12sp" />
+        </LinearLayout>
     </FrameLayout>
 
     <ImageView

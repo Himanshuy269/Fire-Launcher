@@ -4,11 +4,14 @@
  */
 package com.example.firelauncher
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,14 +20,15 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.addCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import com.example.firelauncher.core.data.AppRepository
 import com.example.firelauncher.core.data.LauncherPrefs
 import com.example.firelauncher.core.data.NotificationRepository
+import com.example.firelauncher.core.data.SystemStatusRepository
 import com.example.firelauncher.core.model.LauncherAction
 import com.example.firelauncher.core.model.Tile
-import com.example.firelauncher.core.service.FloatingRemoteManager
+import com.example.firelauncher.core.service.FloatingRemoteService
 import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
 import com.example.firelauncher.feature.apps.AppsPanelController
 import com.example.firelauncher.feature.home.GlassUi
@@ -34,7 +38,7 @@ import com.example.firelauncher.feature.home.HomeUi
 import com.example.firelauncher.feature.menu.ContextMenuController
 import com.example.firelauncher.feature.notifications.NotificationsPanelController
 
-class MainActivity : ComponentActivity(), HomeHost {
+class MainActivity : Activity(), HomeHost {
     override val activity: Activity get() = this
     override var favs: List<Tile> = emptyList(); private set
     override var ps5: Tile? = null; private set
@@ -47,6 +51,7 @@ class MainActivity : ComponentActivity(), HomeHost {
     private val colours = HashMap<String, Int>()
     private val look get() = LauncherPrefs.getLook(this)
     private var awaitingOverlayPermission = false
+    private var backCallback: OnBackInvokedCallback? = null
 
     private val notificationListener: () -> Unit = {
         runOnUiThread {
@@ -106,16 +111,39 @@ class MainActivity : ComponentActivity(), HomeHost {
             },
         )
 
-        onBackPressedDispatcher.addCallback(this) {
-            handleBackPress()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            OnBackInvokedCallback { handleBackPress() }.also { cb ->
+                backCallback = cb
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    cb,
+                )
+            }
         }
 
         applyLiveConfigExtras(intent)
         ui = if (look == LauncherPrefs.LOOK_GLASS) GlassUi(this, themeRoot) else HoloUi(this, themeRoot)
-        // Both looks paint an opaque full-screen background; skip the window's fill (saves a 1080p pass per frame).
         window.setBackgroundDrawable(null)
         registerPackageUpdates()
         refresh(0)
+        ensureWifiSsidPermissionIfNeeded()
+    }
+
+    private fun ensureWifiSsidPermissionIfNeeded() {
+        val status = SystemStatusRepository.wifiStatus(this)
+        if (!status.connected || status.name != "Wi-Fi") return
+        if (LauncherPrefs.wasLocationPermissionAsked(this)) return
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            LauncherPrefs.markLocationPermissionAsked(this)
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQ_WIFI_LOCATION)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_WIFI_LOCATION) {
+            ui.refreshStatus()
+        }
     }
 
     override fun onStart() {
@@ -129,13 +157,13 @@ class MainActivity : ComponentActivity(), HomeHost {
     override fun onResume() {
         super.onResume()
         HomeRedirectAccessibilityService.setLauncherVisible(true)
-        FloatingRemoteManager.syncServiceState(this)
+        FloatingRemoteService.syncState(this)
         NotificationRepository.refresh()
         ui.updateNotificationBadge(NotificationRepository.count)
         notificationsController.refreshIfOpen()
         if (awaitingOverlayPermission) {
             awaitingOverlayPermission = false
-            if (FloatingRemoteManager.canDrawOverlays(this) && LauncherPrefs.isFloatingRemoteEnabled(this)) {
+            if (FloatingRemoteService.canDrawOverlays(this) && LauncherPrefs.isFloatingRemoteEnabled(this)) {
                 Toast.makeText(this, R.string.floating_remote_enabled_toast, Toast.LENGTH_SHORT).show()
             }
         }
@@ -153,7 +181,18 @@ class MainActivity : ComponentActivity(), HomeHost {
         super.onStop()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            colours.clear()
+        }
+    }
+
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
+        }
         unregisterReceiver(packageReceiver)
         super.onDestroy()
     }
@@ -194,6 +233,12 @@ class MainActivity : ComponentActivity(), HomeHost {
         return super.onKeyDown(keyCode, event)
     }
 
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        handleBackPress()
+    }
+
     private fun handleBackPress() {
         when {
             menuController.isOpen -> menuController.close()
@@ -202,7 +247,6 @@ class MainActivity : ComponentActivity(), HomeHost {
         }
     }
 
-    // Remote Search key: Fire OS intercepts Alexa voice; guard startSearch so missing search never crashes.
     override fun onSearchRequested(): Boolean {
         return runCatching {
             startSearch(null, false, null, true)
@@ -244,11 +288,6 @@ class MainActivity : ComponentActivity(), HomeHost {
         ui.render(focus)
     }
 
-    /**
-     * Tears down the current [HomeUi] and builds a new one for the saved [look] preference,
-     * without destroying the Activity. Used by the theme-switch action so we avoid the
-     * [recreate] path that is blocked by [android:configChanges] on the launcher.
-     */
     private fun swapUi() {
         ui.stop()
         themeRoot.removeAllViews()
@@ -259,8 +298,6 @@ class MainActivity : ComponentActivity(), HomeHost {
         ui.start()
         ui.resume()
     }
-
-    // Actions shared by both looks
 
     override fun colour(t: Tile): Int = colours.getOrPut(t.id) { AppRepository.vivid(this, t) }
 
@@ -280,7 +317,6 @@ class MainActivity : ComponentActivity(), HomeHost {
         ps5?.let(::open) ?: Toast.makeText(this, R.string.ps5_missing, Toast.LENGTH_SHORT).show()
     }
 
-    /** The second button: All apps, Notifications, System Settings, Theme switch, and FireLauncher Settings. */
     override fun moreMenu(anchor: View) {
         val notifCount = NotificationRepository.count
         val notifLabel = if (notifCount > 0) {
@@ -307,7 +343,6 @@ class MainActivity : ComponentActivity(), HomeHost {
                 ) {
                     val next = if (look == LauncherPrefs.LOOK_GLASS) LauncherPrefs.LOOK_HOLO else LauncherPrefs.LOOK_GLASS
                     LauncherPrefs.setLook(this, next)
-                    // Close the menu first so its views are detached cleanly before we swap the UI.
                     menuController.close()
                     swapUi()
                 },
@@ -323,7 +358,7 @@ class MainActivity : ComponentActivity(), HomeHost {
         val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
         val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
         val floatingEnabled = LauncherPrefs.isFloatingRemoteEnabled(this)
-        val overlayGranted = FloatingRemoteManager.canDrawOverlays(this)
+        val overlayGranted = FloatingRemoteService.canDrawOverlays(this)
         val startupActive = bootEnabled || (redirectEnabled && serviceActive)
 
         val statusText = getString(if (startupActive) R.string.startup_enabled else R.string.startup_disabled)
@@ -332,6 +367,10 @@ class MainActivity : ComponentActivity(), HomeHost {
         val floatingState = getString(if (floatingEnabled) R.string.state_on else R.string.state_off)
         val overlayState = getString(if (overlayGranted) R.string.permission_granted else R.string.permission_required)
         val serviceState = getString(if (serviceActive) R.string.service_active else R.string.service_inactive)
+        val clock24h = LauncherPrefs.is24HourClock(this)
+        val weatherEnabled = LauncherPrefs.isWeatherEnabled(this)
+        val clockLabel = getString(if (clock24h) R.string.clock_24h_label else R.string.clock_12h_label)
+        val weatherState = getString(if (weatherEnabled) R.string.state_on else R.string.state_off)
         val hiddenCount = LauncherPrefs.getHiddenApps(this).size
 
         menuController.show(
@@ -367,7 +406,7 @@ class MainActivity : ComponentActivity(), HomeHost {
                 LauncherAction(R.drawable.ic_right, getString(R.string.floating_remote_status, floatingState)) {
                     val next = !floatingEnabled
                     LauncherPrefs.setFloatingRemoteEnabled(this, next)
-                    FloatingRemoteManager.syncServiceState(this)
+                    FloatingRemoteService.syncState(this)
                     if (next && !overlayGranted) {
                         requestOverlayPermission()
                     } else {
@@ -381,7 +420,7 @@ class MainActivity : ComponentActivity(), HomeHost {
                 },
                 LauncherAction(R.drawable.ic_info, getString(R.string.overlay_permission_status, overlayState)) {
                     if (overlayGranted) {
-                        FloatingRemoteManager.syncServiceState(this)
+                        FloatingRemoteService.syncState(this)
                         Toast.makeText(this, R.string.overlay_permission_already_granted_toast, Toast.LENGTH_SHORT).show()
                         launcherSettingsMenu(anchor, focusIndex = 3)
                     } else {
@@ -390,6 +429,16 @@ class MainActivity : ComponentActivity(), HomeHost {
                 },
                 LauncherAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
                     AppRepository.openAccessibilitySettings(this)
+                },
+                LauncherAction(R.drawable.ic_info, getString(R.string.clock_format_status, clockLabel)) {
+                    LauncherPrefs.set24HourClock(this, !clock24h)
+                    ui.refreshStatus()
+                    launcherSettingsMenu(anchor, focusIndex = 5)
+                },
+                LauncherAction(R.drawable.ic_palette, getString(R.string.weather_status, weatherState)) {
+                    LauncherPrefs.setWeatherEnabled(this, !weatherEnabled)
+                    ui.refreshStatus()
+                    launcherSettingsMenu(anchor, focusIndex = 6)
                 },
                 LauncherAction(R.drawable.ic_add, getString(R.string.restore_hidden_apps, hiddenCount)) {
                     LauncherPrefs.clearHiddenApps(this)
@@ -401,16 +450,16 @@ class MainActivity : ComponentActivity(), HomeHost {
     }
 
     private fun requestOverlayPermission() {
-        when (FloatingRemoteManager.openOverlayPermissionSettings(this)) {
-            FloatingRemoteManager.OverlaySettingsResult.OPENED_OVERLAY_SETTINGS -> {
+        when (FloatingRemoteService.openOverlayPermissionSettings(this)) {
+            FloatingRemoteService.OverlaySettingsResult.OPENED_OVERLAY_SETTINGS -> {
                 awaitingOverlayPermission = true
                 Toast.makeText(this, R.string.floating_remote_needs_overlay_toast, Toast.LENGTH_LONG).show()
             }
-            FloatingRemoteManager.OverlaySettingsResult.OPENED_FALLBACK_SETTINGS -> {
+            FloatingRemoteService.OverlaySettingsResult.OPENED_FALLBACK_SETTINGS -> {
                 awaitingOverlayPermission = true
                 Toast.makeText(this, R.string.overlay_permission_fireos_fallback_toast, Toast.LENGTH_LONG).show()
             }
-            FloatingRemoteManager.OverlaySettingsResult.FAILED -> {
+            FloatingRemoteService.OverlaySettingsResult.FAILED -> {
                 Toast.makeText(this, R.string.overlay_permission_fireos_fallback_toast, Toast.LENGTH_LONG).show()
             }
         }
@@ -477,5 +526,6 @@ class MainActivity : ComponentActivity(), HomeHost {
 
     companion object {
         const val ADD = "add"
+        private const val REQ_WIFI_LOCATION = 1001
     }
 }

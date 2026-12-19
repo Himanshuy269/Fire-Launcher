@@ -21,18 +21,28 @@ import kotlin.math.PI
 import kotlin.math.cos
 
 /**
- * Liquid Glass background: four drifting colour blobs drawn on the CPU into a 192x108 bitmap at ~15 fps,
- * stretched to full screen as one opaque quad. Soft gradients survive the upscale; the GPU barely notices.
+ * Liquid Glass background: four drifting colour blobs drawn into a small 192x108 bitmap at ~15 fps,
+ * using pre-allocated unit radial shaders (zero per-frame shader allocations).
  */
 class Aurora(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private class Blob(
-        var colour: Int, val alpha: Int, val x: Float, val y: Float,
-        val dx: Float, val dy: Float, val scale: Float, val periodMs: Long,
-    )
+        var colour: Int,
+        val alpha: Int,
+        val x: Float,
+        val y: Float,
+        val dx: Float,
+        val dy: Float,
+        val scale: Float,
+        val periodMs: Long,
+    ) {
+        var shader: RadialGradient = makeShader(colour, alpha)
+    }
 
-    private val bmp = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(bmp)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN) }
+    private var bmp: Bitmap? = null
+    private var bmpCanvas: Canvas? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+    }
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dst = Rect()
     private val argb = ArgbEvaluator()
@@ -66,32 +76,62 @@ class Aurora(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        // If poke() was called before we were attached (e.g. during GlassUi init),
-        // kick off the draw loop now.
         if (running) post { if (running) invalidate() }
     }
 
-    fun pause() { running = false }
+    override fun onDetachedFromWindow() {
+        pause()
+        super.onDetachedFromWindow()
+    }
+
+    fun pause() {
+        running = false
+        bmpCanvas = null
+        bmp?.recycle()
+        bmp = null
+    }
+
+    private fun ensureSurface(): Canvas {
+        val current = bmp
+        if (current != null && !current.isRecycled) {
+            return bmpCanvas!!
+        }
+        val created = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888)
+        bmp = created
+        return Canvas(created).also { bmpCanvas = it }
+    }
 
     private fun paintFrame(now: Long) {
+        val c = ensureSurface()
         val f = ((now - fadeStart) / FADE_MS.toFloat()).coerceIn(0f, 1f)
-        blobs[0].colour = argb.evaluate(f, from, to) as Int
-        canvas.drawColor(BG)
+        val nextAccent = argb.evaluate(f, from, to) as Int
+        val lead = blobs[0]
+        if (nextAccent != lead.colour) {
+            lead.colour = nextAccent
+            lead.shader = makeShader(nextAccent, lead.alpha)
+        }
+
+        c.drawColor(BG)
         for (b in blobs) {
             val p = ((1 - cos(2 * PI * (now % b.periodMs) / b.periodMs)) / 2).toFloat()
             val cx = (b.x + b.dx * p) * BW
             val cy = (b.y + b.dy * p) * BH
             val r = 0.30f * BW * (1 + (b.scale - 1) * p)
-            paint.shader = RadialGradient(cx, cy, r, withAlpha(b.colour, b.alpha), withAlpha(b.colour, 0), Shader.TileMode.CLAMP)
-            canvas.drawCircle(cx, cy, r, paint)
+            paint.shader = b.shader
+            c.save()
+            c.translate(cx, cy)
+            c.scale(r, r)
+            c.drawCircle(0f, 0f, 1f, paint)
+            c.restore()
         }
     }
 
     override fun onDraw(c: Canvas) {
         val now = SystemClock.uptimeMillis()
         paintFrame(now)
+        val surface = bmp ?: return
         dst.set(0, 0, width, height)
-        c.drawBitmap(bmp, null, dst, blit)
+        c.drawBitmap(surface, null, dst, blit)
         if (running && now - lastPoke < IDLE_MS) postInvalidateDelayed(FRAME_MS) else running = false
     }
 
@@ -101,6 +141,15 @@ class Aurora(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         const val BG = 0xFF07070D.toInt()
         const val FRAME_MS = 66L
         const val FADE_MS = 1100L
-        const val IDLE_MS = 30_000L
+        const val IDLE_MS = 12_000L
+
+        fun makeShader(colour: Int, alpha: Int) = RadialGradient(
+            0f,
+            0f,
+            1f,
+            withAlpha(colour, alpha),
+            withAlpha(colour, 0),
+            Shader.TileMode.CLAMP,
+        )
     }
 }

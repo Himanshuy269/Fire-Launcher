@@ -18,21 +18,38 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.Point
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 
-/** Small shared helpers for both looks. */
+/** Small shared helpers for both looks and overlays. */
 
 val ease = DecelerateInterpolator(1.6f)
 
 fun Context.dp(v: Number) = (v.toFloat() * resources.displayMetrics.density).toInt()
+
+fun Context.displayBounds(wm: WindowManager = getSystemService(WindowManager::class.java)): Pair<Int, Int> {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bounds = wm.maximumWindowMetrics.bounds
+        if (bounds.width() > 0 && bounds.height() > 0) return bounds.width() to bounds.height()
+    }
+    @Suppress("DEPRECATION")
+    val size = Point()
+    @Suppress("DEPRECATION")
+    wm.defaultDisplay?.getRealSize(size)
+    if (size.x > 0 && size.y > 0) return size.x to size.y
+    val dm = resources.displayMetrics
+    return dm.widthPixels to dm.heightPixels
+}
 
 fun withAlpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
 

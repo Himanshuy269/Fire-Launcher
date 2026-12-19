@@ -31,4 +31,5 @@ interface HomeUi {
     fun stop() {}
     fun resume() {}
     fun poke() {}
+    fun refreshStatus() {}
 }
