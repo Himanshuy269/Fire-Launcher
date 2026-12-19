@@ -2,10 +2,12 @@ package com.example.firelauncher.core.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -15,6 +17,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import com.example.firelauncher.MainActivity
 import com.example.firelauncher.core.data.LauncherPrefs
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Listens for Amazon's stock Home screen ([AMAZON_LAUNCHER_PKG]) entering the foreground
@@ -50,6 +53,7 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         serviceConnected = true
         runCatching {
             val info = serviceInfo ?: AccessibilityServiceInfo()
@@ -59,6 +63,8 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
             serviceInfo = info
         }
         Log.i(TAG, "HomeRedirectAccessibilityService connected.")
+        FloatingRemoteManager.syncServiceState(this)
+        notifyStateListeners()
 
         // Backup boot-launch trigger: if the device just booted and Launch after boot is ON,
         // bring FireLauncher up immediately without waiting for BOOT_COMPLETED timers.
@@ -74,8 +80,10 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        if (activeInstance === this) activeInstance = null
         serviceConnected = false
         handler.removeCallbacks(delayedRedirectRunnable)
+        notifyStateListeners()
         Log.w(TAG, "HomeRedirectAccessibilityService unbound/disconnected.")
         return super.onUnbind(intent)
     }
@@ -137,8 +145,10 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         serviceConnected = false
         handler.removeCallbacks(delayedRedirectRunnable)
+        notifyStateListeners()
         super.onDestroy()
     }
 
@@ -206,6 +216,9 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
         )
 
         @Volatile
+        private var activeInstance: HomeRedirectAccessibilityService? = null
+
+        @Volatile
         private var suppressUntilElapsedMs: Long = 0L
 
         @Volatile
@@ -219,6 +232,55 @@ class HomeRedirectAccessibilityService : AccessibilityService() {
 
         @Volatile
         private var bootLaunchTriggered: Boolean = false
+
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val stateListeners = CopyOnWriteArraySet<() -> Unit>()
+
+        fun addStateListener(listener: () -> Unit) {
+            stateListeners.add(listener)
+        }
+
+        fun removeStateListener(listener: () -> Unit) {
+            stateListeners.remove(listener)
+        }
+
+        private fun notifyStateListeners() {
+            val notify = Runnable {
+                stateListeners.forEach { listener -> runCatching { listener() } }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) notify.run() else mainHandler.post(notify)
+        }
+
+        fun isServiceConnected(): Boolean = activeInstance != null && serviceConnected
+
+        fun performBack(): Boolean = performGlobal(GLOBAL_ACTION_BACK)
+
+        fun performHome(): Boolean = performGlobal(GLOBAL_ACTION_HOME)
+
+        fun performRecents(): Boolean = performGlobal(GLOBAL_ACTION_RECENTS)
+
+        fun performCenterTap(screenWidth: Int, screenHeight: Int): Boolean {
+            val service = activeInstance ?: return false
+            if (screenWidth <= 0 || screenHeight <= 0) return false
+            val tapPath = Path().apply {
+                moveTo(screenWidth / 2f, screenHeight / 2f)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(tapPath, 0L, 60L))
+                .build()
+            return runCatching {
+                service.dispatchGesture(gesture, null, null)
+            }.onFailure {
+                Log.w(TAG, "dispatchGesture failed", it)
+            }.getOrDefault(false)
+        }
+
+        private fun performGlobal(action: Int): Boolean {
+            val service = activeInstance ?: return false
+            return runCatching { service.performGlobalAction(action) }
+                .onFailure { Log.w(TAG, "performGlobalAction($action) failed", it) }
+                .getOrDefault(false)
+        }
 
         fun setLauncherVisible(visible: Boolean) {
             launcherVisible = visible

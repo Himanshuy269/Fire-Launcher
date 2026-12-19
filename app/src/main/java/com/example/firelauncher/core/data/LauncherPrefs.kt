@@ -2,6 +2,7 @@ package com.example.firelauncher.core.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 
 /**
  * Synchronous SharedPreferences persistence for FireLauncher.
@@ -19,6 +20,9 @@ object LauncherPrefs {
     private const val KEY_HOME_REDIRECT = "home_redirect"
     private const val KEY_BOOT_LAUNCH = "boot_launch"
     private const val KEY_HIDDEN_APPS = "hidden_apps"
+    private const val KEY_FLOATING_REMOTE = "floating_remote"
+    private const val KEY_FLOATING_REMOTE_Y = "floating_remote_y"
+    private const val DEFAULT_REMOTE_Y_FRACTION = 0.5f
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -72,5 +76,19 @@ object LauncherPrefs {
 
     fun clearHiddenApps(ctx: Context) {
         prefs(ctx).edit().remove(KEY_HIDDEN_APPS).apply()
+    }
+
+    fun isFloatingRemoteEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_FLOATING_REMOTE, true)
+
+    fun setFloatingRemoteEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit { putBoolean(KEY_FLOATING_REMOTE, enabled) }
+    }
+
+    fun getFloatingRemoteYFraction(ctx: Context): Float =
+        prefs(ctx).getFloat(KEY_FLOATING_REMOTE_Y, DEFAULT_REMOTE_Y_FRACTION).coerceIn(0f, 1f)
+
+    fun setFloatingRemoteYFraction(ctx: Context, fraction: Float) {
+        prefs(ctx).edit { putFloat(KEY_FLOATING_REMOTE_Y, fraction.coerceIn(0f, 1f)) }
     }
 }

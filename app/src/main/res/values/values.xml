@@ -35,7 +35,41 @@
     <string name="home_redirect_disabled_toast">Home button redirect OFF</string>
     <string name="boot_launch_enabled_toast">Launch after boot ON</string>
     <string name="boot_launch_disabled_toast">Launch after boot OFF</string>
-    <string name="accessibility_service_description">Detects when Amazon Fire TV Home comes to the foreground and redirects to FireLauncher when Home Button Redirect is enabled.</string>
+    <string name="accessibility_service_description">Handles optional Home Button Redirect and executes global Back, Home, and player screen-tap controls for the Floating Edge Remote.</string>
+    <string name="floating_remote_status">Floating edge remote: %1$s</string>
+    <string name="overlay_permission_status">Overlay permission: %1$s</string>
+    <string name="permission_granted">Granted</string>
+    <string name="permission_required">Required</string>
+    <string name="floating_remote_enabled_toast">Floating edge remote ON</string>
+    <string name="floating_remote_disabled_toast">Floating edge remote OFF</string>
+    <string name="floating_remote_needs_overlay_toast">Allow Display over other apps (or grant SYSTEM_ALERT_WINDOW via ADB) to enable the floating remote</string>
+    <string name="overlay_permission_already_granted_toast">Overlay permission is already granted</string>
+    <string name="overlay_permission_fireos_fallback_toast">Fire OS may hide overlay permission in Settings. Grant via ADB: appops set com.example.firelauncher SYSTEM_ALERT_WINDOW allow</string>
+    <string name="remote_accessibility_needed_toast">Enable FireLauncher Accessibility service in Settings or via ADB for Back, Home, and screen tap</string>
+    <string name="remote_volume_fixed_toast">Volume is controlled by HDMI/TV hardware; adjusting media stream only</string>
+    <string name="remote_notification_channel">Floating Edge Remote</string>
+    <string name="remote_notification_title">Floating edge remote active</string>
+    <string name="remote_notification_text">Hover over the thin white line on the right edge to open navigation controls</string>
+    <string name="remote_handle_cd">Floating remote edge handle</string>
+    <string name="remote_back">Back</string>
+    <string name="remote_home">Home</string>
+    <string name="remote_vol_up">Volume up</string>
+    <string name="remote_vol_down">Volume down</string>
+    <string name="remote_play_pause">Play or pause</string>
+    <string name="remote_show_controls">Show player controls</string>
+    <string name="remote_gesture_unsupported_toast">Player screen tap is not supported on this Fire OS build</string>
+    <string name="remote_collapse">Collapse remote</string>
+    <string name="notifications">Notifications</string>
+    <string name="notifications_count">Notifications (%1$d)</string>
+    <string name="notifications_empty">No active notifications</string>
+    <string name="notifications_active_count">%1$d active</string>
+    <string name="notifications_access_needed">Notification access required — enable via Settings or ADB</string>
+    <string name="notifications_access_fireos_fallback">Fire OS may hide Notification Access in Settings. Grant via ADB: cmd notification allow_listener com.example.firelauncher/com.example.firelauncher.core.service.LauncherNotificationListenerService</string>
+    <string name="grant_notification_access">Enable notification access</string>
+    <string name="notifications_clear_all">Clear all</string>
+    <string name="notification_dismiss">Dismiss notification</string>
+    <string name="close">Close</string>
+    <string name="just_now">Just now</string>
     <string name="ps5_name">PlayStation 5</string>
     <string name="ps5_missing">PS5 not found on any HDMI port</string>
     <string name="ps5_ready">%1$s · Ready to play</string>
@@ -59,6 +93,50 @@
     <color name="holo_cyan">#7FE3FF</color>
 
     <dimen name="menu_w">300dp</dimen>
+    <dimen name="remote_handle_width">4dp</dimen>
+    <dimen name="remote_handle_height">52dp</dimen>
+
+    <style name="RemoteButton">
+        <item name="android:layout_width">46dp</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:background">@drawable/floating_remote_btn_bg</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">false</item>
+        <item name="android:focusableInTouchMode">false</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <style name="NotificationCountBadge">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:minWidth">20dp</item>
+        <item name="android:background">@drawable/badge_notification_yellow</item>
+        <item name="android:fontFamily">sans-serif-black</item>
+        <item name="android:gravity">center</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:paddingStart">5dp</item>
+        <item name="android:paddingEnd">5dp</item>
+        <item name="android:textColor">#111318</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="NotificationActionButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/notification_action_bg</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingTop">9dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingBottom">9dp</item>
+        <item name="android:textColor">@color/dock_icon</item>
+        <item name="android:textSize">14sp</item>
+    </style>
 
     <style name="Theme.Home" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/bg</item>

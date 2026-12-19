@@ -21,6 +21,8 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != ACTION_QUICKBOOT_POWERON) return
 
         val appCtx = context.applicationContext
+        FloatingRemoteManager.syncServiceState(appCtx)
+
         if (!LauncherPrefs.isLaunchOnBootEnabled(appCtx)) {
             Log.i(TAG, "Boot launch is disabled in FireLauncher settings; skipping.")
             return

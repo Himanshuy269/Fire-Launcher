@@ -26,6 +26,7 @@ interface HomeUi {
     /** Rebuild; [focus] = favourite index to focus, or -1 to leave focus where it is. */
     fun render(focus: Int)
     fun focusHome()
+    fun updateNotificationBadge(count: Int) {}
     fun start() {}
     fun stop() {}
     fun resume() {}

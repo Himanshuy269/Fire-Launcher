@@ -57,6 +57,75 @@
         </ScrollView>
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/notifications_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/panel"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical"
+        android:paddingStart="56dp"
+        android:paddingTop="40dp"
+        android:paddingEnd="56dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/notifications_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-black"
+            android:text="@string/notifications"
+            android:textColor="@color/text"
+            android:textSize="34sp" />
+
+        <TextView
+            android:id="@+id/notifications_subtitle"
+            style="@style/Caption" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_notifications_access"
+                style="@style/NotificationActionButton"
+                android:layout_marginEnd="10dp"
+                android:text="@string/grant_notification_access"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btn_notifications_clear"
+                style="@style/NotificationActionButton"
+                android:layout_marginEnd="10dp"
+                android:text="@string/notifications_clear_all"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btn_notifications_close"
+                style="@style/NotificationActionButton"
+                android:text="@string/close" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="14dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/notifications_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="28dp" />
+        </ScrollView>
+    </LinearLayout>
+
     <!-- Hold-OK menu: a card floated next to the tile; focus is trapped inside while open. -->
     <FrameLayout
         android:id="@+id/menu_layer"

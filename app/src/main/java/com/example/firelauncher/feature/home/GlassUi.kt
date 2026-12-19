@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -45,6 +46,8 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     private val zoom: ImageView = root.findViewById(R.id.glass_zoom)
     private val aurora: Aurora = root.findViewById(R.id.glass_aurora)
     private var slots = listOf<View>()
+    private var menuBadge: TextView? = null
+    private var notificationCount = 0
     private var launching = false
 
     init {
@@ -55,10 +58,12 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
 
     override fun render(focus: Int) {
         dock.removeAllViews()
+        menuBadge = null
         val apps = host.favs + listOfNotNull(host.addTile().takeIf { host.favs.size < AppRepository.MAX_FAVS })
         val menu = Tile(SYS_MENU, a.getString(R.string.menu_hint), "", a.getDrawable(R.drawable.ic_grid)!!, false)
         slots = apps.mapIndexed { i, t -> slot(t, i) } + separator() + slot(menu, -1)
         slots.forEach(dock::addView)
+        applyNotificationBadge()
 
         ps5Card.visibility = if (host.ps5 != null) View.VISIBLE else View.GONE
         root.findViewById<TextView>(R.id.glass_ps5_sub).text = a.getString(R.string.ps5_ready, host.ps5?.port ?: "")
@@ -83,6 +88,11 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     }
 
     override fun poke() = aurora.poke()
+
+    override fun updateNotificationBadge(count: Int) {
+        notificationCount = count.coerceAtLeast(0)
+        applyNotificationBadge()
+    }
 
     fun menuAnchor(): View = slots.lastOrNull() ?: dock
 
@@ -121,6 +131,28 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
             isFocusable = true
             contentDescription = t.label
             addView(icon, FrameLayout.LayoutParams(a.dp(64), a.dp(64), Gravity.CENTER))
+            if (t.id == SYS_MENU) {
+                val badge = TextView(a).apply {
+                    setBackgroundResource(R.drawable.badge_notification_yellow)
+                    setTextColor(0xFF111318.toInt())
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    minWidth = a.dp(20)
+                    includeFontPadding = false
+                    setPadding(a.dp(5), 0, a.dp(5), 0)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    visibility = View.GONE
+                }
+                addView(
+                    badge,
+                    FrameLayout.LayoutParams(-2, a.dp(20), Gravity.TOP or Gravity.END).apply {
+                        topMargin = -a.dp(4)
+                        marginEnd = a.dp(2)
+                    },
+                )
+                menuBadge = badge
+            }
             setOnClickListener {
                 when (t.id) {
                     SYS_MENU -> host.moreMenu(this)
@@ -165,13 +197,30 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     private fun magnify() {
         val fi = slots.indexOfFirst { it.isFocused }
         slots.forEachIndexed { i, s ->
-            val icon = (s as? FrameLayout)?.getChildAt(0) ?: return@forEachIndexed
+            val frame = s as? FrameLayout ?: return@forEachIndexed
+            val icon = frame.getChildAt(0) ?: return@forEachIndexed
             val d = if (fi < 0) 9 else abs(i - fi)
             val sc = when (d) { 0 -> 1.4f; 1 -> 1.12f; else -> 1f }
             val ty = when (d) { 0 -> -a.dp(14); 1 -> -a.dp(4); else -> 0 }.toFloat()
             icon.animate().scaleX(sc).scaleY(sc).translationY(ty).setDuration(220).setInterpolator(ease).withLayer().start()
+            if (frame.childCount > 1) {
+                val badge = frame.getChildAt(1)
+                val bty = when (d) { 0 -> -a.dp(20); 1 -> -a.dp(5); else -> 0 }.toFloat()
+                val btx = when (d) { 0 -> a.dp(8); else -> 0 }.toFloat()
+                badge.animate().translationX(btx).translationY(bty).setDuration(220).setInterpolator(ease).withLayer().start()
+            }
         }
         if (fi < 0) label.animate().alpha(0f).setDuration(160).start()
+    }
+
+    private fun applyNotificationBadge() {
+        val badge = menuBadge ?: return
+        if (notificationCount > 0) {
+            badge.text = if (notificationCount > 99) "99+" else notificationCount.toString()
+            badge.visibility = View.VISIBLE
+        } else {
+            badge.visibility = View.GONE
+        }
     }
 
     private fun showLabel(slot: View, text: String) {

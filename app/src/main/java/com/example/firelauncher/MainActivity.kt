@@ -21,8 +21,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import com.example.firelauncher.core.data.AppRepository
 import com.example.firelauncher.core.data.LauncherPrefs
+import com.example.firelauncher.core.data.NotificationRepository
 import com.example.firelauncher.core.model.LauncherAction
 import com.example.firelauncher.core.model.Tile
+import com.example.firelauncher.core.service.FloatingRemoteManager
 import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
 import com.example.firelauncher.feature.apps.AppsPanelController
 import com.example.firelauncher.feature.home.GlassUi
@@ -30,6 +32,7 @@ import com.example.firelauncher.feature.home.HoloUi
 import com.example.firelauncher.feature.home.HomeHost
 import com.example.firelauncher.feature.home.HomeUi
 import com.example.firelauncher.feature.menu.ContextMenuController
+import com.example.firelauncher.feature.notifications.NotificationsPanelController
 
 class MainActivity : ComponentActivity(), HomeHost {
     override val activity: Activity get() = this
@@ -39,9 +42,18 @@ class MainActivity : ComponentActivity(), HomeHost {
     private lateinit var ui: HomeUi
     private lateinit var themeRoot: FrameLayout
     private lateinit var appsController: AppsPanelController
+    private lateinit var notificationsController: NotificationsPanelController
     private lateinit var menuController: ContextMenuController
     private val colours = HashMap<String, Int>()
     private val look get() = LauncherPrefs.getLook(this)
+    private var awaitingOverlayPermission = false
+
+    private val notificationListener: () -> Unit = {
+        runOnUiThread {
+            ui.updateNotificationBadge(NotificationRepository.count)
+            notificationsController.refreshIfOpen()
+        }
+    }
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -78,6 +90,21 @@ class MainActivity : ComponentActivity(), HomeHost {
                 ui.focusHome()
             },
         )
+        notificationsController = NotificationsPanelController(
+            activity = this,
+            themeRoot = themeRoot,
+            panel = findViewById(R.id.notifications_panel),
+            subtitle = findViewById(R.id.notifications_subtitle),
+            accessBtn = findViewById(R.id.btn_notifications_access),
+            clearBtn = findViewById(R.id.btn_notifications_clear),
+            closeBtn = findViewById(R.id.btn_notifications_close),
+            listContainer = findViewById(R.id.notifications_list),
+            onUiStop = { ui.stop() },
+            onUiStartAndFocus = {
+                ui.start()
+                ui.focusHome()
+            },
+        )
 
         onBackPressedDispatcher.addCallback(this) {
             handleBackPress()
@@ -93,12 +120,25 @@ class MainActivity : ComponentActivity(), HomeHost {
 
     override fun onStart() {
         super.onStart()
-        if (!appsController.isOpen) ui.start()
+        NotificationRepository.addListener(notificationListener)
+        NotificationRepository.refresh()
+        ui.updateNotificationBadge(NotificationRepository.count)
+        if (!appsController.isOpen && !notificationsController.isOpen) ui.start()
     }
 
     override fun onResume() {
         super.onResume()
         HomeRedirectAccessibilityService.setLauncherVisible(true)
+        FloatingRemoteManager.syncServiceState(this)
+        NotificationRepository.refresh()
+        ui.updateNotificationBadge(NotificationRepository.count)
+        notificationsController.refreshIfOpen()
+        if (awaitingOverlayPermission) {
+            awaitingOverlayPermission = false
+            if (FloatingRemoteManager.canDrawOverlays(this) && LauncherPrefs.isFloatingRemoteEnabled(this)) {
+                Toast.makeText(this, R.string.floating_remote_enabled_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
         ui.resume()
     }
 
@@ -108,6 +148,7 @@ class MainActivity : ComponentActivity(), HomeHost {
     }
 
     override fun onStop() {
+        NotificationRepository.removeListener(notificationListener)
         ui.stop()
         super.onStop()
     }
@@ -127,6 +168,7 @@ class MainActivity : ComponentActivity(), HomeHost {
         }
         if (menuController.isOpen) menuController.close()
         if (appsController.isOpen) appsController.hide()
+        if (notificationsController.isOpen) notificationsController.hide()
         ui.focusHome()
     }
 
@@ -136,7 +178,11 @@ class MainActivity : ComponentActivity(), HomeHost {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU && !menuController.isOpen && !appsController.isOpen) {
+        if (keyCode == KeyEvent.KEYCODE_MENU &&
+            !menuController.isOpen &&
+            !appsController.isOpen &&
+            !notificationsController.isOpen
+        ) {
             val anchor = when (val active = ui) {
                 is HoloUi -> active.menuAnchor()
                 is GlassUi -> active.menuAnchor()
@@ -152,6 +198,7 @@ class MainActivity : ComponentActivity(), HomeHost {
         when {
             menuController.isOpen -> menuController.close()
             appsController.isOpen -> appsController.hide()
+            notificationsController.isOpen -> notificationsController.hide()
         }
     }
 
@@ -186,6 +233,9 @@ class MainActivity : ComponentActivity(), HomeHost {
         if (intent?.hasExtra("boot_launch") == true) {
             LauncherPrefs.setLaunchOnBootEnabled(this, intent.getBooleanExtra("boot_launch", false))
         }
+        if (intent?.hasExtra("floating_remote") == true) {
+            LauncherPrefs.setFloatingRemoteEnabled(this, intent.getBooleanExtra("floating_remote", false))
+        }
     }
 
     private fun refresh(focus: Int) {
@@ -205,6 +255,7 @@ class MainActivity : ComponentActivity(), HomeHost {
         colours.clear()
         ui = if (look == LauncherPrefs.LOOK_GLASS) GlassUi(this, themeRoot) else HoloUi(this, themeRoot)
         refresh(0)
+        ui.updateNotificationBadge(NotificationRepository.count)
         ui.start()
         ui.resume()
     }
@@ -229,14 +280,23 @@ class MainActivity : ComponentActivity(), HomeHost {
         ps5?.let(::open) ?: Toast.makeText(this, R.string.ps5_missing, Toast.LENGTH_SHORT).show()
     }
 
-    /** The second button: All apps, System Settings, Theme switch, and FireLauncher Settings. */
+    /** The second button: All apps, Notifications, System Settings, Theme switch, and FireLauncher Settings. */
     override fun moreMenu(anchor: View) {
+        val notifCount = NotificationRepository.count
+        val notifLabel = if (notifCount > 0) {
+            getString(R.string.notifications_count, notifCount)
+        } else {
+            getString(R.string.notifications)
+        }
         menuController.show(
             anchor = anchor,
             heading = getString(R.string.menu),
             actions = listOf(
                 LauncherAction(R.drawable.ic_grid, getString(R.string.all_apps)) {
                     appsController.show(pick = false, favourites = favs)
+                },
+                LauncherAction(R.drawable.ic_notifications, notifLabel) {
+                    notificationsController.show()
                 },
                 LauncherAction(R.drawable.ic_settings, getString(R.string.settings)) {
                     AppRepository.openSystemSettings(this)
@@ -262,11 +322,15 @@ class MainActivity : ComponentActivity(), HomeHost {
         val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
         val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
         val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
+        val floatingEnabled = LauncherPrefs.isFloatingRemoteEnabled(this)
+        val overlayGranted = FloatingRemoteManager.canDrawOverlays(this)
         val startupActive = bootEnabled || (redirectEnabled && serviceActive)
 
         val statusText = getString(if (startupActive) R.string.startup_enabled else R.string.startup_disabled)
         val bootState = getString(if (bootEnabled) R.string.state_on else R.string.state_off)
         val redirectState = getString(if (redirectEnabled) R.string.state_on else R.string.state_off)
+        val floatingState = getString(if (floatingEnabled) R.string.state_on else R.string.state_off)
+        val overlayState = getString(if (overlayGranted) R.string.permission_granted else R.string.permission_required)
         val serviceState = getString(if (serviceActive) R.string.service_active else R.string.service_inactive)
         val hiddenCount = LauncherPrefs.getHiddenApps(this).size
 
@@ -300,6 +364,30 @@ class MainActivity : ComponentActivity(), HomeHost {
                     ).show()
                     launcherSettingsMenu(anchor, focusIndex = 1)
                 },
+                LauncherAction(R.drawable.ic_right, getString(R.string.floating_remote_status, floatingState)) {
+                    val next = !floatingEnabled
+                    LauncherPrefs.setFloatingRemoteEnabled(this, next)
+                    FloatingRemoteManager.syncServiceState(this)
+                    if (next && !overlayGranted) {
+                        requestOverlayPermission()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            if (next) R.string.floating_remote_enabled_toast else R.string.floating_remote_disabled_toast,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        launcherSettingsMenu(anchor, focusIndex = 2)
+                    }
+                },
+                LauncherAction(R.drawable.ic_info, getString(R.string.overlay_permission_status, overlayState)) {
+                    if (overlayGranted) {
+                        FloatingRemoteManager.syncServiceState(this)
+                        Toast.makeText(this, R.string.overlay_permission_already_granted_toast, Toast.LENGTH_SHORT).show()
+                        launcherSettingsMenu(anchor, focusIndex = 3)
+                    } else {
+                        requestOverlayPermission()
+                    }
+                },
                 LauncherAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
                     AppRepository.openAccessibilitySettings(this)
                 },
@@ -310,6 +398,22 @@ class MainActivity : ComponentActivity(), HomeHost {
                 }.takeIf { hiddenCount > 0 },
             ),
         )
+    }
+
+    private fun requestOverlayPermission() {
+        when (FloatingRemoteManager.openOverlayPermissionSettings(this)) {
+            FloatingRemoteManager.OverlaySettingsResult.OPENED_OVERLAY_SETTINGS -> {
+                awaitingOverlayPermission = true
+                Toast.makeText(this, R.string.floating_remote_needs_overlay_toast, Toast.LENGTH_LONG).show()
+            }
+            FloatingRemoteManager.OverlaySettingsResult.OPENED_FALLBACK_SETTINGS -> {
+                awaitingOverlayPermission = true
+                Toast.makeText(this, R.string.overlay_permission_fireos_fallback_toast, Toast.LENGTH_LONG).show()
+            }
+            FloatingRemoteManager.OverlaySettingsResult.FAILED -> {
+                Toast.makeText(this, R.string.overlay_permission_fireos_fallback_toast, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     override fun favouriteMenu(anchor: View, index: Int, restore: View) {

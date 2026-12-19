@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:focusable="false"
+    android:focusableInTouchMode="false">
+
+    <LinearLayout
+        android:id="@+id/remote_panel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|right"
+        android:layout_marginLeft="8dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginRight="24dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/floating_remote_panel_bg"
+        android:elevation="6dp"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="6dp"
+        android:visibility="gone"
+        tools:ignore="RtlHardcoded">
+
+        <ImageView
+            android:id="@+id/btn_remote_back"
+            style="@style/RemoteButton"
+            android:contentDescription="@string/remote_back"
+            android:src="@drawable/ic_remote_back" />
+
+        <ImageView
+            android:id="@+id/btn_remote_home"
+            style="@style/RemoteButton"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/remote_home"
+            android:src="@drawable/ic_remote_home" />
+
+        <ImageView
+            android:id="@+id/btn_remote_play_pause"
+            style="@style/RemoteButton"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/remote_play_pause"
+            android:src="@drawable/ic_remote_play_pause" />
+
+        <ImageView
+            android:id="@+id/btn_remote_controls"
+            style="@style/RemoteButton"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/remote_show_controls"
+            android:src="@drawable/ic_remote_controls" />
+
+        <ImageView
+            android:id="@+id/btn_remote_vol_up"
+            style="@style/RemoteButton"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/remote_vol_up"
+            android:src="@drawable/ic_remote_vol_up" />
+
+        <ImageView
+            android:id="@+id/btn_remote_vol_down"
+            style="@style/RemoteButton"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/remote_vol_down"
+            android:src="@drawable/ic_remote_vol_down" />
+
+        <View
+            android:layout_width="24dp"
+            android:layout_height="1dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="#1C000000"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/btn_remote_collapse"
+            style="@style/RemoteButton"
+            android:contentDescription="@string/remote_collapse"
+            android:src="@drawable/ic_remote_collapse" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/remote_handle_target"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|right"
+        android:clickable="true"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:contentDescription="@string/remote_handle_cd"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:paddingLeft="8dp"
+        android:paddingTop="8dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="8dp"
+        tools:ignore="RtlHardcoded">
+
+        <View
+            android:id="@+id/remote_handle_pill"
+            android:layout_width="@dimen/remote_handle_width"
+            android:layout_height="@dimen/remote_handle_height"
+            android:layout_gravity="center_vertical|right"
+            android:background="@drawable/floating_edge_handle"
+            android:elevation="3dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
+</FrameLayout>

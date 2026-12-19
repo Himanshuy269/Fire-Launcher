@@ -53,6 +53,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private val flash: View = root.findViewById(R.id.holo_flash)
     private val chipPs5: TextView = root.findViewById(R.id.holo_chip_ps5)
     private val moreChip: TextView = root.findViewById(R.id.holo_chip_more)
+    private val menuBadge: TextView = root.findViewById(R.id.holo_menu_badge)
     private val mono = Fonts.mono(a)
     private var tiles = listOf<Tile>()
     private var cards = listOf<Card>()
@@ -151,6 +152,16 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     }
 
     override fun poke() = stars.poke()
+
+    override fun updateNotificationBadge(count: Int) {
+        val safeCount = count.coerceAtLeast(0)
+        if (safeCount > 0) {
+            menuBadge.text = if (safeCount > 99) "99+" else safeCount.toString()
+            menuBadge.visibility = View.VISIBLE
+        } else {
+            menuBadge.visibility = View.GONE
+        }
+    }
 
     fun menuAnchor(): View = moreChip
 
@@ -275,7 +286,11 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
         v.nextFocusUpId = R.id.holo_ring
         v.setOnClickListener { onClick() }
         v.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
-            v.animate().translationY(if (focused) -a.dp(3).toFloat() else 0f).setDuration(200).setInterpolator(ease).start()
+            val lift = if (focused) -a.dp(3).toFloat() else 0f
+            v.animate().translationY(lift).setDuration(200).setInterpolator(ease).start()
+            if (v === moreChip) {
+                menuBadge.animate().translationY(lift).setDuration(200).setInterpolator(ease).start()
+            }
             if (focused) show(name, sub(), accent)
         }
     }

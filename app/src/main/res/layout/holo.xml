@@ -114,7 +114,25 @@
             android:paddingBottom="11dp"
             android:textSize="13sp" />
 
-        <TextView android:id="@+id/holo_chip_more" style="@style/HoloChip" android:text="@string/holo_menu" />
+        <FrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <TextView
+                android:id="@+id/holo_chip_more"
+                style="@style/HoloChip"
+                android:text="@string/holo_menu" />
+
+            <TextView
+                android:id="@+id/holo_menu_badge"
+                style="@style/NotificationCountBadge"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="-4dp"
+                android:layout_marginEnd="2dp"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 
     <TextView
