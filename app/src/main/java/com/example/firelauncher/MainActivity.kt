@@ -369,8 +369,10 @@ class MainActivity : Activity(), HomeHost {
         val serviceState = getString(if (serviceActive) R.string.service_active else R.string.service_inactive)
         val clock24h = LauncherPrefs.is24HourClock(this)
         val weatherEnabled = LauncherPrefs.isWeatherEnabled(this)
+        val aqiEnabled = LauncherPrefs.isAqiEnabled(this)
         val clockLabel = getString(if (clock24h) R.string.clock_24h_label else R.string.clock_12h_label)
         val weatherState = getString(if (weatherEnabled) R.string.state_on else R.string.state_off)
+        val aqiState = getString(if (aqiEnabled) R.string.state_on else R.string.state_off)
         val hiddenCount = LauncherPrefs.getHiddenApps(this).size
 
         menuController.show(
@@ -439,6 +441,11 @@ class MainActivity : Activity(), HomeHost {
                     LauncherPrefs.setWeatherEnabled(this, !weatherEnabled)
                     ui.refreshStatus()
                     launcherSettingsMenu(anchor, focusIndex = 6)
+                },
+                LauncherAction(R.drawable.ic_info, getString(R.string.aqi_status, aqiState)) {
+                    LauncherPrefs.setAqiEnabled(this, !aqiEnabled)
+                    ui.refreshStatus()
+                    launcherSettingsMenu(anchor, focusIndex = 7)
                 },
                 LauncherAction(R.drawable.ic_add, getString(R.string.restore_hidden_apps, hiddenCount)) {
                     LauncherPrefs.clearHiddenApps(this)

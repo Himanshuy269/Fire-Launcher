@@ -23,6 +23,9 @@ object LauncherPrefs {
     private const val KEY_WEATHER_ENABLED = "weather_enabled"
     private const val KEY_WEATHER_TEXT = "weather_text"
     private const val KEY_WEATHER_TS = "weather_ts"
+    private const val KEY_AQI_ENABLED = "aqi_enabled"
+    private const val KEY_AQI_VALUE = "aqi_value"
+    private const val KEY_AQI_TS = "aqi_ts"
     private const val KEY_LOCATION_ASKED = "location_asked"
     private const val KEY_FLOATING_REMOTE = "floating_remote"
     private const val KEY_FLOATING_REMOTE_Y = "floating_remote_y"
@@ -117,6 +120,25 @@ object LauncherPrefs {
         prefs(ctx).edit()
             .putString(KEY_WEATHER_TEXT, summary)
             .putLong(KEY_WEATHER_TS, timestampMs)
+            .apply()
+    }
+
+    fun isAqiEnabled(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_AQI_ENABLED, true)
+
+    fun setAqiEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_AQI_ENABLED, enabled).apply()
+    }
+
+    fun getCachedAqi(ctx: Context): Pair<Int?, Long> {
+        val v = prefs(ctx).getInt(KEY_AQI_VALUE, -1)
+        return (if (v >= 0) v else null) to prefs(ctx).getLong(KEY_AQI_TS, 0L)
+    }
+
+    fun setCachedAqi(ctx: Context, usAqi: Int, timestampMs: Long) {
+        prefs(ctx).edit()
+            .putInt(KEY_AQI_VALUE, usAqi)
+            .putLong(KEY_AQI_TS, timestampMs)
             .apply()
     }
 

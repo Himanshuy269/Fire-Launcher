@@ -16,19 +16,23 @@ import java.util.concurrent.Executors
 
 /**
  * Provides live device telemetry (Wi-Fi/IP, SSID, free RAM, free storage) and optional
- * minimal weather summary via Open-Meteo, cached in [LauncherPrefs].
+ * minimal weather + US AQI summary via Open-Meteo, cached in [LauncherPrefs].
  */
 object SystemStatusRepository {
-    private const val WEATHER_TTL_MS = 30 * 60 * 1000L
+    private const val ENV_TTL_MS = 30 * 60 * 1000L
     private val executor = Executors.newSingleThreadExecutor()
 
     data class WifiStatus(val connected: Boolean, val name: String)
+
+    data class AqiInfo(val value: Int, val label: String, val color: Int)
+
+    data class EnvironmentSummary(val weatherText: String?, val aqi: AqiInfo?)
 
     fun buildHudLine(ctx: Context): String {
         val net = networkStatus(ctx)
         val ram = freeRamMb(ctx)
         val storage = freeStorageGb()
-        return "FIRE//LAUNCHER · $net · ${ram}MB RAM · $storage FREE"
+        return "FIRE//LAUNCHER · $net\n${ram}MB RAM · $storage FREE"
     }
 
     @Suppress("DEPRECATION")
@@ -93,37 +97,72 @@ object SystemStatusRepository {
         return String.format(Locale.US, "%.1fGB", gb)
     }
 
-    fun fetchWeatherAsync(ctx: Context, onResult: (String?) -> Unit) {
-        if (!LauncherPrefs.isWeatherEnabled(ctx)) {
-            onResult(null)
+    fun fetchEnvironmentAsync(ctx: Context, onResult: (EnvironmentSummary) -> Unit) {
+        val needWeather = LauncherPrefs.isWeatherEnabled(ctx)
+        val needAqi = LauncherPrefs.isAqiEnabled(ctx)
+        if (!needWeather && !needAqi) {
+            onResult(EnvironmentSummary(null, null))
             return
         }
-        val (cached, ts) = LauncherPrefs.getCachedWeather(ctx)
+
         val now = System.currentTimeMillis()
-        if (!cached.isNullOrBlank() && now - ts < WEATHER_TTL_MS) {
-            onResult(cached)
+        val (cachedWeather, weatherTs) = LauncherPrefs.getCachedWeather(ctx)
+        val (cachedAqiVal, aqiTs) = LauncherPrefs.getCachedAqi(ctx)
+
+        val weatherFresh = !needWeather || (!cachedWeather.isNullOrBlank() && now - weatherTs < ENV_TTL_MS)
+        val aqiFresh = !needAqi || (cachedAqiVal != null && now - aqiTs < ENV_TTL_MS)
+        if (weatherFresh && aqiFresh) {
+            onResult(
+                EnvironmentSummary(
+                    weatherText = if (needWeather) cachedWeather else null,
+                    aqi = if (needAqi) cachedAqiVal?.let(::toAqiInfo) else null,
+                ),
+            )
             return
         }
+
         val appCtx = ctx.applicationContext
         executor.execute {
-            val summary = runCatching { queryOpenMeteo() }.getOrNull()
-            if (summary != null) {
-                LauncherPrefs.setCachedWeather(appCtx, summary, System.currentTimeMillis())
-                onResult(summary)
-            } else {
-                onResult(cached)
+            val coords = runCatching { queryCoords() }.getOrNull()
+            var weatherOut = if (needWeather) cachedWeather else null
+            var aqiOut = if (needAqi) cachedAqiVal else null
+
+            if (coords != null) {
+                val (lat, lon) = coords
+                if (needWeather && !weatherFresh) {
+                    runCatching { queryOpenMeteoWeather(lat, lon) }.getOrNull()?.let { w ->
+                        weatherOut = w
+                        LauncherPrefs.setCachedWeather(appCtx, w, System.currentTimeMillis())
+                    }
+                }
+                if (needAqi && !aqiFresh) {
+                    runCatching { queryOpenMeteoAqi(lat, lon) }.getOrNull()?.let { a ->
+                        aqiOut = a
+                        LauncherPrefs.setCachedAqi(appCtx, a, System.currentTimeMillis())
+                    }
+                }
             }
+
+            onResult(
+                EnvironmentSummary(
+                    weatherText = if (needWeather) weatherOut else null,
+                    aqi = if (needAqi) aqiOut?.let(::toAqiInfo) else null,
+                ),
+            )
         }
     }
 
-    private fun queryOpenMeteo(): String? {
+    private fun queryCoords(): Pair<Double, Double>? {
         val geoJson = httpGet("https://ipwho.is/") ?: return null
         val geo = JSONObject(geoJson)
         if (!geo.optBoolean("success", true)) return null
         val lat = geo.optDouble("latitude", Double.NaN)
         val lon = geo.optDouble("longitude", Double.NaN)
         if (lat.isNaN() || lon.isNaN()) return null
+        return lat to lon
+    }
 
+    private fun queryOpenMeteoWeather(lat: Double, lon: Double): String? {
         val url = String.format(
             Locale.US,
             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current_weather=true",
@@ -136,6 +175,31 @@ object SystemStatusRepository {
         val code = current.optInt("weathercode", -1)
         val label = weatherLabel(code)
         return "${temp}°C $label"
+    }
+
+    private fun queryOpenMeteoAqi(lat: Double, lon: Double): Int? {
+        val url = String.format(
+            Locale.US,
+            "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f&current=us_aqi",
+            lat,
+            lon,
+        )
+        val aqiJson = httpGet(url) ?: return null
+        val current = JSONObject(aqiJson).optJSONObject("current") ?: return null
+        if (!current.has("us_aqi") || current.isNull("us_aqi")) return null
+        return current.optDouble("us_aqi", Double.NaN).takeIf { !it.isNaN() }?.toInt()?.coerceAtLeast(0)
+    }
+
+    private fun toAqiInfo(value: Int): AqiInfo {
+        val (label, color) = when {
+            value <= 50 -> "GOOD" to 0xFF4ADE80.toInt()
+            value <= 100 -> "MOD" to 0xFFFACC15.toInt()
+            value <= 150 -> "SENSITIVE" to 0xFFFB923C.toInt()
+            value <= 200 -> "UNHEALTHY" to 0xFFF87171.toInt()
+            value <= 300 -> "VERY BAD" to 0xFFC084FC.toInt()
+            else -> "HAZARD" to 0xFFEF4444.toInt()
+        }
+        return AqiInfo(value, label, color)
     }
 
     private fun httpGet(urlStr: String): String? {

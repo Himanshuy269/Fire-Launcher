@@ -63,6 +63,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private val sysHud: TextView = root.findViewById(R.id.holo_sys)
     private val timeClock: TextClock = root.findViewById(R.id.holo_time)
     private val weatherHud: TextView = root.findViewById(R.id.holo_weather)
+    private val aqiHud: TextView = root.findViewById(R.id.holo_aqi)
     private val hudHandler = Handler(Looper.getMainLooper())
     private val hudTicker = object : Runnable {
         override fun run() {
@@ -77,7 +78,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     private var launching = false
 
     init {
-        listOf(R.id.holo_sys, R.id.holo_weather, R.id.holo_date, R.id.holo_hint).forEach { root.findViewById<TextView>(it).typeface = mono }
+        listOf(R.id.holo_sys, R.id.holo_weather, R.id.holo_aqi, R.id.holo_date, R.id.holo_hint).forEach { root.findViewById<TextView>(it).typeface = mono }
         timeClock.apply {
             typeface = Fonts.orbitron(a, 500)
             setShadowLayer(a.dp(6).toFloat(), 0f, 0f, 0x9978DCFF.toInt())
@@ -188,20 +189,29 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     override fun poke() = stars.poke()
 
     override fun refreshStatus() {
-        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm" else "h:mm a"
+        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm:ss" else "h:mm:ss a"
         timeClock.format12Hour = fmt
         timeClock.format24Hour = fmt
         sysHud.text = SystemStatusRepository.buildHudLine(a)
         val wifi = SystemStatusRepository.wifiStatus(a)
         wifiChip.text = wifi.name
         wifiChip.alpha = if (wifi.connected) 1f else 0.65f
-        SystemStatusRepository.fetchWeatherAsync(a) { summary ->
+        SystemStatusRepository.fetchEnvironmentAsync(a) { env ->
             weatherHud.post {
+                val summary = env.weatherText
                 if (summary.isNullOrBlank()) {
                     weatherHud.visibility = View.GONE
                 } else {
-                    weatherHud.text = "$summary ·"
+                    weatherHud.text = summary
                     weatherHud.visibility = View.VISIBLE
+                }
+                val aqi = env.aqi
+                if (aqi == null) {
+                    aqiHud.visibility = View.GONE
+                } else {
+                    aqiHud.text = "AQI ${aqi.value} ${aqi.label}"
+                    aqiHud.setTextColor(aqi.color)
+                    aqiHud.visibility = View.VISIBLE
                 }
             }
         }

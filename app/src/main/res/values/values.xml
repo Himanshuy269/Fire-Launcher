@@ -32,6 +32,7 @@
     <string name="clock_24h_label">24H</string>
     <string name="clock_12h_label">12H</string>
     <string name="weather_status">Weather summary: %1$s</string>
+    <string name="aqi_status">AQI summary: %1$s</string>
     <string name="wifi_default_label">Wi-Fi</string>
     <string name="service_active">Active</string>
     <string name="service_inactive">Inactive</string>

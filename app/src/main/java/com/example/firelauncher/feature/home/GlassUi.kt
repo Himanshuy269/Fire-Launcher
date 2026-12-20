@@ -50,6 +50,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     private val aurora: Aurora = root.findViewById(R.id.glass_aurora)
     private val timeClock: TextClock = root.findViewById(R.id.glass_time)
     private val weatherText: TextView = root.findViewById(R.id.glass_weather)
+    private val aqiText: TextView = root.findViewById(R.id.glass_aqi)
     private val wifiBtn: View = root.findViewById(R.id.glass_wifi_btn)
     private val wifiIcon: ImageView = root.findViewById(R.id.glass_wifi_icon)
     private val wifiName: TextView = root.findViewById(R.id.glass_wifi_name)
@@ -113,20 +114,29 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     override fun poke() = aurora.poke()
 
     override fun refreshStatus() {
-        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm" else "h:mm a"
+        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm:ss" else "h:mm:ss a"
         timeClock.format12Hour = fmt
         timeClock.format24Hour = fmt
         val wifi = SystemStatusRepository.wifiStatus(a)
         wifiName.text = wifi.name
         wifiIcon.alpha = if (wifi.connected) 1f else 0.5f
         wifiName.alpha = if (wifi.connected) 1f else 0.65f
-        SystemStatusRepository.fetchWeatherAsync(a) { summary ->
+        SystemStatusRepository.fetchEnvironmentAsync(a) { env ->
             weatherText.post {
+                val summary = env.weatherText
                 if (summary.isNullOrBlank()) {
                     weatherText.visibility = View.GONE
                 } else {
                     weatherText.text = summary
                     weatherText.visibility = View.VISIBLE
+                }
+                val aqi = env.aqi
+                if (aqi == null) {
+                    aqiText.visibility = View.GONE
+                } else {
+                    aqiText.text = "AQI ${aqi.value} · ${aqi.label}"
+                    aqiText.setTextColor(aqi.color)
+                    aqiText.visibility = View.VISIBLE
                 }
             }
         }
