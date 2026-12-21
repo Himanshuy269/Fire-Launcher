@@ -30,6 +30,7 @@ import com.example.firelauncher.core.data.SystemStatusRepository
 import com.example.firelauncher.core.model.Tile
 import com.example.firelauncher.core.ui.Aurora
 import com.example.firelauncher.core.ui.Shine
+import com.example.firelauncher.core.ui.applyClockFormat
 import com.example.firelauncher.core.ui.dp
 import com.example.firelauncher.core.ui.ease
 import com.example.firelauncher.core.ui.holdOk
@@ -114,9 +115,7 @@ class GlassUi(private val host: HomeHost, private val root: FrameLayout) : HomeU
     override fun poke() = aurora.poke()
 
     override fun refreshStatus() {
-        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm:ss" else "h:mm:ss a"
-        timeClock.format12Hour = fmt
-        timeClock.format24Hour = fmt
+        timeClock.applyClockFormat(LauncherPrefs.is24HourClock(a))
         val wifi = SystemStatusRepository.wifiStatus(a)
         wifiName.text = wifi.name
         wifiIcon.alpha = if (wifi.connected) 1f else 0.5f

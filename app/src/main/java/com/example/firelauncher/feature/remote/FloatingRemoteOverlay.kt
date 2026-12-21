@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -168,8 +169,10 @@ class FloatingRemoteOverlay(
             gravity = Gravity.TOP or Gravity.RIGHT
             x = 0
             y = 0
-            layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
             title = WINDOW_TITLE
         }
 
@@ -257,6 +260,7 @@ class FloatingRemoteOverlay(
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun bindRemoteButtons(
         back: View,
         home: View,
@@ -273,6 +277,7 @@ class FloatingRemoteOverlay(
             false
         }
 
+        val slopPx = context.dp(8).toFloat()
         val buttons = listOf(back, home, playPause, controls, volUp, volDown, collapseBtn)
         buttons.forEach { btn ->
             btn.setOnHoverListener { v, event ->
@@ -291,6 +296,38 @@ class FloatingRemoteOverlay(
                 }
                 false
             }
+            btn.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        cancelAutoCollapse()
+                        v.isPressed = true
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val inside = event.x >= -slopPx && event.x <= v.width + slopPx &&
+                            event.y >= -slopPx && event.y <= v.height + slopPx
+                        v.isPressed = inside
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val inside = event.x >= -slopPx && event.x <= v.width + slopPx &&
+                            event.y >= -slopPx && event.y <= v.height + slopPx
+                        v.isPressed = false
+                        if (inside) {
+                            v.performClick()
+                        } else if (isExpanded) {
+                            scheduleAutoCollapse()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.isPressed = false
+                        if (isExpanded) scheduleAutoCollapse()
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
 
         back.setOnClickListener {
@@ -306,8 +343,10 @@ class FloatingRemoteOverlay(
             actionHandler.performPlayPause(context)
         }
         controls.setOnClickListener {
-            scheduleAutoCollapse()
-            actionHandler.performShowPlayerControls(context)
+            collapse()
+            mainHandler.postDelayed({
+                actionHandler.performShowPlayerControls(context)
+            }, COLLAPSE_DURATION_MS + 30L)
         }
         volUp.setOnClickListener {
             scheduleAutoCollapse()

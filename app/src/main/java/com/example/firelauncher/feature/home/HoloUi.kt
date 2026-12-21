@@ -29,6 +29,7 @@ import com.example.firelauncher.core.ui.Glow
 import com.example.firelauncher.core.ui.Shine
 import com.example.firelauncher.core.ui.Starfield
 import com.example.firelauncher.core.ui.Textures
+import com.example.firelauncher.core.ui.applyClockFormat
 import com.example.firelauncher.core.ui.dp
 import com.example.firelauncher.core.ui.ease
 import com.example.firelauncher.core.ui.holdOk
@@ -122,8 +123,8 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
             wifiChip,
             R.drawable.ic_wifi,
             CYAN,
-            "WI-FI",
-            { "${wifiChip.text} · OK FOR WI-FI SETTINGS" },
+            "NETWORK",
+            { "${wifiChip.text} · OK FOR NETWORK SETTINGS" },
         ) { AppRepository.openWifiSettings(a) }
         moreChip.nextFocusRightId = R.id.holo_wifi_btn
         wifiChip.nextFocusLeftId = R.id.holo_chip_more
@@ -189,9 +190,7 @@ class HoloUi(private val host: HomeHost, root: FrameLayout) : HomeUi {
     override fun poke() = stars.poke()
 
     override fun refreshStatus() {
-        val fmt = if (LauncherPrefs.is24HourClock(a)) "HH:mm:ss" else "h:mm:ss a"
-        timeClock.format12Hour = fmt
-        timeClock.format24Hour = fmt
+        timeClock.applyClockFormat(LauncherPrefs.is24HourClock(a))
         sysHud.text = SystemStatusRepository.buildHudLine(a)
         val wifi = SystemStatusRepository.wifiStatus(a)
         wifiChip.text = wifi.name

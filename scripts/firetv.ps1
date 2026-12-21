@@ -1,19 +1,21 @@
 <#
 .SYNOPSIS
-Windows ADB helper for building, installing, and live-configuring FireLauncher on Fire OS 7 (API 28).
+Windows ADB helper for building, installing, and live-configuring FireLauncher on Android TV, Google TV, and Fire TV (API 26+).
 .EXAMPLE
 .\scripts\firetv.ps1 -Action build
 .\scripts\firetv.ps1 -Action install -Ip 192.168.1.20
 .\scripts\firetv.ps1 -Action theme -Ip 192.168.1.20 -Look glass
+.\scripts\firetv.ps1 -Action set-default-home -Ip 192.168.1.20
 .\scripts\firetv.ps1 -Action enable-redirect -Ip 192.168.1.20
 .\scripts\firetv.ps1 -Action grant-overlay -Ip 192.168.1.20
 .\scripts\firetv.ps1 -Action enable-accessibility -Ip 192.168.1.20
 #>
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("connect", "build", "install", "open", "theme", "enable-redirect", "disable-redirect", "enable-accessibility", "enable-notifications", "grant-overlay", "revoke-overlay", "remote-on", "remote-off", "boot-on", "boot-off")]
+    [ValidateSet("connect", "build", "install", "open", "theme", "set-default-home", "enable-redirect", "disable-redirect", "enable-accessibility", "enable-notifications", "grant-overlay", "revoke-overlay", "remote-on", "remote-off", "boot-on", "boot-off")]
     [string]$Action,
     [string]$Ip = "",
+    [int]$Port = 5555,
     [ValidateSet("holo", "glass")]
     [string]$Look = "holo",
     [ValidateSet("release", "debug")]
@@ -36,13 +38,20 @@ function Resolve-Adb {
     throw "adb.exe not found in PATH or $localAdb"
 }
 
+function Format-AdbTarget {
+    param([string]$Address, [int]$DefaultPort)
+    $trimmed = $Address.Trim()
+    if ($trimmed -match ':\d+$') { return $trimmed }
+    return "${trimmed}:${DefaultPort}"
+}
+
 function Get-TargetSerial {
-    if ($Ip) { return "${Ip}:5555" }
+    if ($Ip) { return Format-AdbTarget -Address $Ip -DefaultPort $Port }
     if (Test-Path ".tv-ip") {
         $saved = (Get-Content ".tv-ip" -Raw).Trim()
-        if ($saved) { return "${saved}:5555" }
+        if ($saved) { return Format-AdbTarget -Address $saved -DefaultPort $Port }
     }
-    throw "Provide -Ip <fire-tv-ip> or run connect first."
+    throw "Provide -Ip <tv-ip> or run connect first."
 }
 
 function Enable-AccessibilityService {
@@ -65,10 +74,11 @@ switch ($Action) {
         Write-Host "APK ready: $ApkPath"
     }
     "connect" {
-        if (-not $Ip) { throw "Provide -Ip <fire-tv-ip>" }
+        if (-not $Ip) { throw "Provide -Ip <tv-ip>" }
         $adb = Resolve-Adb
-        $Ip | Set-Content ".tv-ip" -NoNewline
-        & $adb connect "${Ip}:5555"
+        $target = Format-AdbTarget -Address $Ip -DefaultPort $Port
+        $target | Set-Content ".tv-ip" -NoNewline
+        & $adb connect $target
         & $adb devices -l
     }
     "install" {
@@ -87,6 +97,12 @@ switch ($Action) {
         $adb = Resolve-Adb
         $serial = Get-TargetSerial
         & $adb -s $serial shell am start -n $Activity --es look $Look
+    }
+    "set-default-home" {
+        $adb = Resolve-Adb
+        $serial = Get-TargetSerial
+        & $adb -s $serial shell cmd package set-home-activity $Activity
+        & $adb -s $serial shell am start -n $Activity
     }
     "enable-redirect" {
         $adb = Resolve-Adb

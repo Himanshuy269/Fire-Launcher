@@ -30,6 +30,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
+import android.widget.TextClock
 
 /** Small shared helpers for both looks and overlays. */
 
@@ -52,6 +53,13 @@ fun Context.displayBounds(wm: WindowManager = getSystemService(WindowManager::cl
 }
 
 fun withAlpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
+
+/** Applies the 24-hour (`HH:mm`) or 12-hour (`h:mm a`) pattern without seconds. */
+fun TextClock.applyClockFormat(use24Hour: Boolean) {
+    val pattern = if (use24Hour) "HH:mm" else "h:mm a"
+    format12Hour = pattern
+    format24Hour = pattern
+}
 
 // Hold OK = repeated key-downs; fire once and swallow the key-up so it doesn't also click.
 fun holdOk(cb: () -> Unit): View.OnKeyListener {

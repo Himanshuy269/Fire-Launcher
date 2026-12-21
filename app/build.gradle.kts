@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.firelauncher"
-        minSdk = 28
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"

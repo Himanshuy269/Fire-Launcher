@@ -26,6 +26,7 @@ import com.example.firelauncher.core.data.AppRepository
 import com.example.firelauncher.core.data.LauncherPrefs
 import com.example.firelauncher.core.data.NotificationRepository
 import com.example.firelauncher.core.data.SystemStatusRepository
+import com.example.firelauncher.core.data.UpdateRepository
 import com.example.firelauncher.core.model.LauncherAction
 import com.example.firelauncher.core.model.Tile
 import com.example.firelauncher.core.service.FloatingRemoteService
@@ -51,6 +52,11 @@ class MainActivity : Activity(), HomeHost {
     private val colours = HashMap<String, Int>()
     private val look get() = LauncherPrefs.getLook(this)
     private var awaitingOverlayPermission = false
+    private var awaitingInstallPermission = false
+    private var awaitingHomeSettings = false
+    private var pendingUpdateRelease: UpdateRepository.ReleaseInfo? = null
+    private var updateMenuToken = 0
+    private var lastDownloadPct = 0
     private var backCallback: OnBackInvokedCallback? = null
 
     private val notificationListener: () -> Unit = {
@@ -64,6 +70,7 @@ class MainActivity : Activity(), HomeHost {
         override fun onReceive(c: Context, i: Intent) {
             if (i.data?.schemeSpecificPart == packageName) return
             colours.clear()
+            HomeRedirectAccessibilityService.refreshDetectedHomePackages()
             refresh(-1)
             if (appsController.isOpen) appsController.show(appsController.picking, favs)
         }
@@ -133,9 +140,14 @@ class MainActivity : Activity(), HomeHost {
         val status = SystemStatusRepository.wifiStatus(this)
         if (!status.connected || status.name != "Wi-Fi") return
         if (LauncherPrefs.wasLocationPermissionAsked(this)) return
-        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (checkSelfPermission(required[0]) != PackageManager.PERMISSION_GRANTED) {
             LauncherPrefs.markLocationPermissionAsked(this)
-            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQ_WIFI_LOCATION)
+            requestPermissions(required, REQ_WIFI_LOCATION)
         }
     }
 
@@ -165,6 +177,20 @@ class MainActivity : Activity(), HomeHost {
             awaitingOverlayPermission = false
             if (FloatingRemoteService.canDrawOverlays(this) && LauncherPrefs.isFloatingRemoteEnabled(this)) {
                 Toast.makeText(this, R.string.floating_remote_enabled_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (awaitingInstallPermission) {
+            awaitingInstallPermission = false
+            val pending = pendingUpdateRelease
+            pendingUpdateRelease = null
+            if (pending != null && UpdateRepository.canInstallUpdates(this)) {
+                startUpdateDownloadAndInstall(pending)
+            }
+        }
+        if (awaitingHomeSettings) {
+            awaitingHomeSettings = false
+            if (AppRepository.isDefaultHomeApp(this)) {
+                Toast.makeText(this, R.string.default_home_active_toast, Toast.LENGTH_SHORT).show()
             }
         }
         ui.resume()
@@ -217,18 +243,29 @@ class MainActivity : Activity(), HomeHost {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU &&
-            !menuController.isOpen &&
+        if (!menuController.isOpen &&
             !appsController.isOpen &&
             !notificationsController.isOpen
         ) {
-            val anchor = when (val active = ui) {
-                is HoloUi -> active.menuAnchor()
-                is GlassUi -> active.menuAnchor()
-                else -> themeRoot
+            when (keyCode) {
+                KeyEvent.KEYCODE_MENU -> {
+                    val anchor = when (val active = ui) {
+                        is HoloUi -> active.menuAnchor()
+                        is GlassUi -> active.menuAnchor()
+                        else -> themeRoot
+                    }
+                    moreMenu(anchor)
+                    return true
+                }
+                KeyEvent.KEYCODE_ALL_APPS -> {
+                    appsController.show(pick = false, favourites = favs)
+                    return true
+                }
+                KeyEvent.KEYCODE_SETTINGS -> {
+                    AppRepository.openSystemSettings(this)
+                    return true
+                }
             }
-            moreMenu(anchor)
-            return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -349,19 +386,157 @@ class MainActivity : Activity(), HomeHost {
                 LauncherAction(R.drawable.ic_pin, getString(R.string.launcher_settings)) {
                     launcherSettingsMenu(anchor)
                 },
+                LauncherAction(R.drawable.ic_update, getString(R.string.check_updates)) {
+                    checkForUpdatesMenu(anchor)
+                },
             ),
         )
     }
 
+    private fun checkForUpdatesMenu(anchor: View) {
+        val current = UpdateRepository.currentVersion(this)
+        val token = ++updateMenuToken
+        val heading = getString(R.string.update_heading, current.name)
+
+        if (UpdateRepository.isDownloading()) {
+            menuController.show(
+                anchor = anchor,
+                heading = heading,
+                actions = listOf(
+                    LauncherAction(R.drawable.ic_update, getString(R.string.update_downloading, lastDownloadPct)) {},
+                ),
+            )
+            return
+        }
+
+        menuController.show(
+            anchor = anchor,
+            heading = heading,
+            actions = listOf(
+                LauncherAction(R.drawable.ic_update, getString(R.string.update_checking)) {},
+            ),
+        )
+
+        UpdateRepository.checkForUpdateAsync(this) { result ->
+            if (isDestroyed || isFinishing || !menuController.isOpen || token != updateMenuToken) {
+                return@checkForUpdateAsync
+            }
+            showUpdateResultMenu(anchor, result)
+        }
+    }
+
+    private fun showUpdateResultMenu(anchor: View, result: UpdateRepository.CheckResult) {
+        val canInstall = UpdateRepository.canInstallUpdates(this)
+        val currentName = when (result) {
+            is UpdateRepository.CheckResult.UpdateAvailable -> result.current.name
+            is UpdateRepository.CheckResult.UpToDate -> result.current.name
+            is UpdateRepository.CheckResult.NoReleases -> result.current.name
+            is UpdateRepository.CheckResult.Error -> result.current.name
+        }
+        val heading = getString(R.string.update_heading, currentName)
+
+        val primaryAction = when (result) {
+            is UpdateRepository.CheckResult.UpdateAvailable -> LauncherAction(
+                R.drawable.ic_update,
+                getString(R.string.update_available_install, result.release.displayVersion),
+            ) {
+                startUpdateDownloadAndInstall(result.release)
+            }
+            is UpdateRepository.CheckResult.UpToDate -> LauncherAction(
+                R.drawable.ic_update,
+                getString(R.string.update_up_to_date, result.latestTag),
+            ) {
+                checkForUpdatesMenu(anchor)
+            }
+            is UpdateRepository.CheckResult.NoReleases -> LauncherAction(
+                R.drawable.ic_update,
+                getString(R.string.update_no_release),
+            ) {
+                checkForUpdatesMenu(anchor)
+            }
+            is UpdateRepository.CheckResult.Error -> LauncherAction(
+                R.drawable.ic_update,
+                getString(R.string.update_check_failed),
+            ) {
+                checkForUpdatesMenu(anchor)
+            }
+        }
+
+        val permissionAction = LauncherAction(
+            R.drawable.ic_settings,
+            getString(if (canInstall) R.string.update_unknown_apps_granted else R.string.update_allow_unknown_apps),
+        ) {
+            if (canInstall) {
+                showUpdateResultMenu(anchor, result)
+            } else {
+                awaitingInstallPermission = true
+                pendingUpdateRelease = (result as? UpdateRepository.CheckResult.UpdateAvailable)?.release
+                UpdateRepository.openInstallPermissionSettings(this)
+                Toast.makeText(this, R.string.update_unknown_apps_toast, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val recheckAction = if (result is UpdateRepository.CheckResult.UpdateAvailable) {
+            LauncherAction(R.drawable.ic_right, getString(R.string.check_updates)) {
+                checkForUpdatesMenu(anchor)
+            }
+        } else {
+            null
+        }
+
+        menuController.show(
+            anchor = anchor,
+            heading = heading,
+            actions = listOfNotNull(primaryAction, permissionAction, recheckAction),
+        )
+    }
+
+    private fun startUpdateDownloadAndInstall(release: UpdateRepository.ReleaseInfo) {
+        if (!UpdateRepository.canInstallUpdates(this)) {
+            awaitingInstallPermission = true
+            pendingUpdateRelease = release
+            UpdateRepository.openInstallPermissionSettings(this)
+            Toast.makeText(this, R.string.update_unknown_apps_toast, Toast.LENGTH_LONG).show()
+            return
+        }
+        lastDownloadPct = 0
+        Toast.makeText(this, R.string.update_downloading_started, Toast.LENGTH_SHORT).show()
+        UpdateRepository.downloadAndInstallAsync(
+            ctx = this,
+            release = release,
+            onProgress = { pct -> lastDownloadPct = pct },
+            onComplete = { outcome ->
+                when (outcome) {
+                    UpdateRepository.InstallLaunchResult.LAUNCHED_INSTALLER -> Unit
+                    UpdateRepository.InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                        awaitingInstallPermission = true
+                        pendingUpdateRelease = release
+                        UpdateRepository.openInstallPermissionSettings(this)
+                        Toast.makeText(this, R.string.update_unknown_apps_toast, Toast.LENGTH_LONG).show()
+                    }
+                    UpdateRepository.InstallLaunchResult.DOWNLOAD_FAILED -> {
+                        Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_SHORT).show()
+                    }
+                    UpdateRepository.InstallLaunchResult.INSTALLER_NOT_FOUND -> {
+                        Toast.makeText(this, R.string.update_installer_unavailable, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+
     private fun launcherSettingsMenu(anchor: View, focusIndex: Int = 0) {
+        val isDefaultHome = AppRepository.isDefaultHomeApp(this)
+        val canOpenHome = AppRepository.canOpenHomeSettings(this)
         val serviceActive = HomeRedirectAccessibilityService.isServiceEnabled(this)
         val redirectEnabled = LauncherPrefs.isHomeRedirectEnabled(this)
         val bootEnabled = LauncherPrefs.isLaunchOnBootEnabled(this)
         val floatingEnabled = LauncherPrefs.isFloatingRemoteEnabled(this)
         val overlayGranted = FloatingRemoteService.canDrawOverlays(this)
-        val startupActive = bootEnabled || (redirectEnabled && serviceActive)
+        val startupActive = isDefaultHome || bootEnabled || (redirectEnabled && serviceActive)
 
         val statusText = getString(if (startupActive) R.string.startup_enabled else R.string.startup_disabled)
+        val homeState = getString(if (isDefaultHome) R.string.default_home_active else R.string.default_home_not_set)
         val bootState = getString(if (bootEnabled) R.string.state_on else R.string.state_off)
         val redirectState = getString(if (redirectEnabled) R.string.state_on else R.string.state_off)
         val floatingState = getString(if (floatingEnabled) R.string.state_on else R.string.state_off)
@@ -375,84 +550,108 @@ class MainActivity : Activity(), HomeHost {
         val aqiState = getString(if (aqiEnabled) R.string.state_on else R.string.state_off)
         val hiddenCount = LauncherPrefs.getHiddenApps(this).size
 
+        val actions = ArrayList<LauncherAction>(10)
+        fun addAction(icon: Int, label: String, onRun: (Int) -> Unit) {
+            val idx = actions.size
+            actions.add(LauncherAction(icon, label) { onRun(idx) })
+        }
+
+        if (isDefaultHome || canOpenHome) {
+            addAction(R.drawable.ic_remote_home, getString(R.string.default_home_status, homeState)) { idx ->
+                if (canOpenHome) {
+                    awaitingHomeSettings = true
+                    if (!AppRepository.openHomeSettings(this)) {
+                        awaitingHomeSettings = false
+                        Toast.makeText(this, R.string.default_home_unavailable_toast, Toast.LENGTH_LONG).show()
+                        launcherSettingsMenu(anchor, focusIndex = idx)
+                    }
+                } else {
+                    Toast.makeText(this, R.string.default_home_active_toast, Toast.LENGTH_SHORT).show()
+                    launcherSettingsMenu(anchor, focusIndex = idx)
+                }
+            }
+        }
+
+        addAction(R.drawable.ic_right, getString(R.string.boot_launch_status, bootState)) { idx ->
+            val next = !bootEnabled
+            LauncherPrefs.setLaunchOnBootEnabled(this, next)
+            Toast.makeText(
+                this,
+                if (next) R.string.boot_launch_enabled_toast else R.string.boot_launch_disabled_toast,
+                Toast.LENGTH_SHORT,
+            ).show()
+            launcherSettingsMenu(anchor, focusIndex = idx)
+        }
+        addAction(R.drawable.ic_pin, getString(R.string.home_redirect_status, redirectState)) { idx ->
+            val next = !redirectEnabled
+            LauncherPrefs.setHomeRedirectEnabled(this, next)
+            val toastRes = when {
+                next && !serviceActive -> R.string.home_redirect_needs_service_toast
+                next -> R.string.home_redirect_enabled_toast
+                else -> R.string.home_redirect_disabled_toast
+            }
+            Toast.makeText(
+                this,
+                toastRes,
+                if (next && !serviceActive) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+            ).show()
+            launcherSettingsMenu(anchor, focusIndex = idx)
+        }
+        addAction(R.drawable.ic_right, getString(R.string.floating_remote_status, floatingState)) { idx ->
+            val next = !floatingEnabled
+            LauncherPrefs.setFloatingRemoteEnabled(this, next)
+            FloatingRemoteService.syncState(this)
+            if (next && !overlayGranted) {
+                requestOverlayPermission()
+            } else {
+                Toast.makeText(
+                    this,
+                    if (next) R.string.floating_remote_enabled_toast else R.string.floating_remote_disabled_toast,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                launcherSettingsMenu(anchor, focusIndex = idx)
+            }
+        }
+        addAction(R.drawable.ic_info, getString(R.string.overlay_permission_status, overlayState)) { idx ->
+            if (overlayGranted) {
+                FloatingRemoteService.syncState(this)
+                Toast.makeText(this, R.string.overlay_permission_already_granted_toast, Toast.LENGTH_SHORT).show()
+                launcherSettingsMenu(anchor, focusIndex = idx)
+            } else {
+                requestOverlayPermission()
+            }
+        }
+        addAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
+            AppRepository.openAccessibilitySettings(this)
+        }
+        addAction(R.drawable.ic_info, getString(R.string.clock_format_status, clockLabel)) { idx ->
+            LauncherPrefs.set24HourClock(this, !clock24h)
+            ui.refreshStatus()
+            launcherSettingsMenu(anchor, focusIndex = idx)
+        }
+        addAction(R.drawable.ic_palette, getString(R.string.weather_status, weatherState)) { idx ->
+            LauncherPrefs.setWeatherEnabled(this, !weatherEnabled)
+            ui.refreshStatus()
+            launcherSettingsMenu(anchor, focusIndex = idx)
+        }
+        addAction(R.drawable.ic_info, getString(R.string.aqi_status, aqiState)) { idx ->
+            LauncherPrefs.setAqiEnabled(this, !aqiEnabled)
+            ui.refreshStatus()
+            launcherSettingsMenu(anchor, focusIndex = idx)
+        }
+        if (hiddenCount > 0) {
+            addAction(R.drawable.ic_add, getString(R.string.restore_hidden_apps, hiddenCount)) {
+                LauncherPrefs.clearHiddenApps(this)
+                Toast.makeText(this, R.string.hidden_apps_restored_toast, Toast.LENGTH_SHORT).show()
+                launcherSettingsMenu(anchor, focusIndex = 0)
+            }
+        }
+
         menuController.show(
             anchor = anchor,
             heading = getString(R.string.launcher_settings_heading, statusText),
             focusIndex = focusIndex,
-            actions = listOfNotNull(
-                LauncherAction(R.drawable.ic_right, getString(R.string.boot_launch_status, bootState)) {
-                    val next = !bootEnabled
-                    LauncherPrefs.setLaunchOnBootEnabled(this, next)
-                    Toast.makeText(
-                        this,
-                        if (next) R.string.boot_launch_enabled_toast else R.string.boot_launch_disabled_toast,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    launcherSettingsMenu(anchor, focusIndex = 0)
-                },
-                LauncherAction(R.drawable.ic_pin, getString(R.string.home_redirect_status, redirectState)) {
-                    val next = !redirectEnabled
-                    LauncherPrefs.setHomeRedirectEnabled(this, next)
-                    val toastRes = when {
-                        next && !serviceActive -> R.string.home_redirect_needs_service_toast
-                        next -> R.string.home_redirect_enabled_toast
-                        else -> R.string.home_redirect_disabled_toast
-                    }
-                    Toast.makeText(
-                        this,
-                        toastRes,
-                        if (next && !serviceActive) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
-                    ).show()
-                    launcherSettingsMenu(anchor, focusIndex = 1)
-                },
-                LauncherAction(R.drawable.ic_right, getString(R.string.floating_remote_status, floatingState)) {
-                    val next = !floatingEnabled
-                    LauncherPrefs.setFloatingRemoteEnabled(this, next)
-                    FloatingRemoteService.syncState(this)
-                    if (next && !overlayGranted) {
-                        requestOverlayPermission()
-                    } else {
-                        Toast.makeText(
-                            this,
-                            if (next) R.string.floating_remote_enabled_toast else R.string.floating_remote_disabled_toast,
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        launcherSettingsMenu(anchor, focusIndex = 2)
-                    }
-                },
-                LauncherAction(R.drawable.ic_info, getString(R.string.overlay_permission_status, overlayState)) {
-                    if (overlayGranted) {
-                        FloatingRemoteService.syncState(this)
-                        Toast.makeText(this, R.string.overlay_permission_already_granted_toast, Toast.LENGTH_SHORT).show()
-                        launcherSettingsMenu(anchor, focusIndex = 3)
-                    } else {
-                        requestOverlayPermission()
-                    }
-                },
-                LauncherAction(R.drawable.ic_settings, getString(R.string.accessibility_settings_btn, serviceState)) {
-                    AppRepository.openAccessibilitySettings(this)
-                },
-                LauncherAction(R.drawable.ic_info, getString(R.string.clock_format_status, clockLabel)) {
-                    LauncherPrefs.set24HourClock(this, !clock24h)
-                    ui.refreshStatus()
-                    launcherSettingsMenu(anchor, focusIndex = 5)
-                },
-                LauncherAction(R.drawable.ic_palette, getString(R.string.weather_status, weatherState)) {
-                    LauncherPrefs.setWeatherEnabled(this, !weatherEnabled)
-                    ui.refreshStatus()
-                    launcherSettingsMenu(anchor, focusIndex = 6)
-                },
-                LauncherAction(R.drawable.ic_info, getString(R.string.aqi_status, aqiState)) {
-                    LauncherPrefs.setAqiEnabled(this, !aqiEnabled)
-                    ui.refreshStatus()
-                    launcherSettingsMenu(anchor, focusIndex = 7)
-                },
-                LauncherAction(R.drawable.ic_add, getString(R.string.restore_hidden_apps, hiddenCount)) {
-                    LauncherPrefs.clearHiddenApps(this)
-                    Toast.makeText(this, R.string.hidden_apps_restored_toast, Toast.LENGTH_SHORT).show()
-                    launcherSettingsMenu(anchor, focusIndex = 0)
-                }.takeIf { hiddenCount > 0 },
-            ),
+            actions = actions,
         )
     }
 

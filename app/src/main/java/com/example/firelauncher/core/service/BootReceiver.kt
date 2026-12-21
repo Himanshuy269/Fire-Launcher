@@ -1,9 +1,11 @@
 package com.example.firelauncher.core.service
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -12,7 +14,7 @@ import com.example.firelauncher.core.data.LauncherPrefs
 
 /**
  * Restores [FloatingRemoteService] (if permitted) and optionally launches [MainActivity]
- * once after device boot on Fire OS 7 without spamming startActivity calls.
+ * once after device boot on Android TV / Fire TV without spamming startActivity calls.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -51,12 +53,26 @@ class BootReceiver : BroadcastReceiver() {
             appCtx.startActivity(launchIntent)
         }.onFailure {
             runCatching {
-                PendingIntent.getActivity(
+                val pendingIntent = PendingIntent.getActivity(
                     appCtx,
                     0,
                     launchIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ).send()
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val mode = if (Build.VERSION.SDK_INT >= 36) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(mode)
+                        .toBundle()
+                    pendingIntent.send(appCtx, 0, null, null, null, null, opts)
+                } else {
+                    pendingIntent.send()
+                }
             }.onFailure { t ->
                 Log.w(TAG, "Failed to launch FireLauncher on boot", t)
             }

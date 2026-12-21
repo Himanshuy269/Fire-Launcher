@@ -4,9 +4,11 @@
  */
 package com.example.firelauncher.core.data
 
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +23,7 @@ import android.graphics.drawable.Drawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import com.example.firelauncher.R
@@ -30,18 +33,23 @@ import com.example.firelauncher.core.service.HomeRedirectAccessibilityService
 
 /**
  * Discovers installed Leanback/standard apps and HDMI inputs, extracts vivid accent colours,
- * manages pinned favourites, and launches activities safely on Fire OS 7 (API 28+).
+ * manages pinned favourites, and launches activities safely across Android TV, Google TV, and Fire TV (API 26+).
  */
 object AppRepository {
     const val MAX_FAVS = 8
     const val PS5 = "PlayStation 5"
     private const val INPUT = "input:"
+    private const val INITIAL_FALLBACK_FAVS = 5
     private val DEFAULT_FAVS = listOf(
         "com.google.android.youtube.tv",
         "com.amazon.amazonvideo.livingroom",
         "com.netflix.ninja",
+        "com.disney.disneyplus",
         "com.spotify.tv.android",
         "in.startv.hotstar",
+        "com.plexapp.android",
+        "org.videolan.vlc",
+        "com.android.vending",
     )
 
     private val SYSTEM_HIDDEN_PACKAGES = setOf(
@@ -56,6 +64,12 @@ object AppRepository {
         "com.amazon.tahoe",
         "com.amazon.gamehub",
         "com.amazon.bueller.photos",
+        "com.google.android.tvlauncher",
+        "com.google.android.apps.tv.launcherx",
+        "com.google.android.leanbacklauncher",
+        "com.android.tv.launcher",
+        "com.google.android.tungsten.setupwraith",
+        "com.google.android.tv.frameworkpackagestubs",
         "com.android.providers.downloads.ui",
     )
 
@@ -69,6 +83,7 @@ object AppRepository {
         val info = pm.resolveActivity(intent, 0)?.activityInfo ?: return null
         val label = runCatching { info.loadLabel(pm).toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: pkg
         val banner = runCatching { pm.getActivityBanner(intent) }.getOrNull()
+            ?: runCatching { pm.getApplicationBanner(pkg) }.getOrNull()
         val icon = runCatching { pm.getActivityIcon(intent) }.getOrNull()
             ?: runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
             ?: runCatching { ctx.getDrawable(R.drawable.ic_launcher) }.getOrNull()
@@ -196,10 +211,16 @@ object AppRepository {
     // Favourites
 
     fun favourites(ctx: Context): List<Tile> {
-        val ids = LauncherPrefs.getFavouriteIds(ctx) ?: DEFAULT_FAVS
+        val stored = LauncherPrefs.getFavouriteIds(ctx)
+        val ids = stored ?: DEFAULT_FAVS
         val inputs by lazy { inputs(ctx) }
-        return ids.mapNotNull { if (it.startsWith(INPUT)) input(ctx, it.removePrefix(INPUT), inputs) else app(ctx, it) }
-            .take(MAX_FAVS)
+        val resolved = ids.mapNotNull {
+            if (it.startsWith(INPUT)) input(ctx, it.removePrefix(INPUT), inputs) else app(ctx, it)
+        }.take(MAX_FAVS)
+        if (stored == null && resolved.isEmpty()) {
+            return apps(ctx).take(INITIAL_FALLBACK_FAVS)
+        }
+        return resolved
     }
 
     fun saveFavourites(ctx: Context, ids: List<String>) =
@@ -216,19 +237,61 @@ object AppRepository {
         start(ctx, target?.let { Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(it.info.id)) })
     }
 
-    fun openSystemSettings(ctx: Context): Boolean {
-        HomeRedirectAccessibilityService.suppressForSettings()
-        val candidates = listOf(
-            Intent().setClassName(
-                "com.amazon.tv.launcher",
-                "com.amazon.tv.launcher.ui.MainSettingsActivity",
-            ),
-            Intent("com.amazon.device.settings.action.DEVICE"),
-            Intent(Settings.ACTION_APPLICATION_SETTINGS),
-            Intent(Settings.ACTION_WIFI_SETTINGS),
-            Intent(Settings.ACTION_DISPLAY_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS),
-        )
+    fun isDefaultHomeApp(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val held = runCatching {
+                ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true
+            }.getOrDefault(false)
+            if (held) return true
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ctx.packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        }.getOrNull()
+        return resolved?.activityInfo?.packageName == ctx.packageName
+    }
+
+    fun canOpenHomeSettings(ctx: Context): Boolean =
+        homeSettingsCandidates(ctx).any { canResolveIntent(ctx, it) }
+
+    fun openHomeSettings(ctx: Context): Boolean {
+        HomeRedirectAccessibilityService.suppressForSettings(10_000L)
+        return launchFirstCandidate(ctx, homeSettingsCandidates(ctx))
+    }
+
+    private fun homeSettingsCandidates(ctx: Context): List<Intent> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleIntent = runCatching {
+                val rm = ctx.getSystemService(RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    rm.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                } else {
+                    null
+                }
+            }.getOrNull()
+            if (roleIntent != null) add(roleIntent)
+        }
+        add(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+
+    private fun canResolveIntent(ctx: Context, intent: Intent): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ctx.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L)) != null
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.resolveActivity(intent, 0) != null
+        }
+    }.getOrDefault(false)
+
+    private fun launchFirstCandidate(ctx: Context, candidates: List<Intent>): Boolean {
         for (candidate in candidates) {
             candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val launched = runCatching {
@@ -240,6 +303,26 @@ object AppRepository {
         return false
     }
 
+    fun openSystemSettings(ctx: Context): Boolean {
+        HomeRedirectAccessibilityService.suppressForSettings()
+        val candidates = listOf(
+            Intent().setClassName(
+                "com.amazon.tv.launcher",
+                "com.amazon.tv.launcher.ui.MainSettingsActivity",
+            ),
+            Intent("com.amazon.device.settings.action.DEVICE"),
+            Intent(Settings.ACTION_SETTINGS),
+            Intent().setClassName(
+                "com.android.tv.settings",
+                "com.android.tv.settings.MainSettings",
+            ),
+            Intent(Settings.ACTION_APPLICATION_SETTINGS),
+            Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent(Settings.ACTION_DISPLAY_SETTINGS),
+        )
+        return launchFirstCandidate(ctx, candidates)
+    }
+
     fun openAccessibilitySettings(ctx: Context): Boolean {
         HomeRedirectAccessibilityService.suppressForSettings()
         val candidates = listOf(
@@ -248,36 +331,33 @@ object AppRepository {
                 "com.amazon.tv.settings.v2.accessibility.AccessibilityActivity",
             ),
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent().setClassName(
+                "com.android.tv.settings",
+                "com.android.tv.settings.system.AccessibilityActivity",
+            ),
+            Intent().setClassName(
+                "com.android.tv.settings",
+                "com.android.tv.settings.accessibility.AccessibilityActivity",
+            ),
         )
-        for (candidate in candidates) {
-            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching {
-                ctx.startActivity(candidate)
-                true
-            }.getOrDefault(false)
-            if (launched) return true
-        }
-        return openSystemSettings(ctx)
+        return launchFirstCandidate(ctx, candidates) || openSystemSettings(ctx)
     }
 
     fun openWifiSettings(ctx: Context): Boolean {
         HomeRedirectAccessibilityService.suppressForSettings()
         val candidates = listOf(
             Intent(Settings.ACTION_WIFI_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            Intent().setClassName(
+                "com.android.tv.settings",
+                "com.android.tv.settings.connectivity.NetworkActivity",
+            ),
             Intent().setClassName(
                 "com.amazon.tv.settings.v2",
                 "com.amazon.tv.settings.v2.tv.network.NetworkActivity",
             ),
         )
-        for (candidate in candidates) {
-            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching {
-                ctx.startActivity(candidate)
-                true
-            }.getOrDefault(false)
-            if (launched) return true
-        }
-        return openSystemSettings(ctx)
+        return launchFirstCandidate(ctx, candidates) || openSystemSettings(ctx)
     }
 
     fun start(ctx: Context, intent: Intent?): Boolean {

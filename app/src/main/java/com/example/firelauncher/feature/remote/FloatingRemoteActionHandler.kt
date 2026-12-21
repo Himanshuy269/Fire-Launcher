@@ -19,7 +19,7 @@ import com.example.firelauncher.core.ui.displayBounds
 /**
  * Executes global system navigation, media play/pause, screen-tap player wake gestures,
  * and media volume adjustments via [HomeRedirectAccessibilityService], [MediaSessionManager],
- * and [AudioManager], handling Fire OS 7 restrictions gracefully.
+ * and [AudioManager], handling TV OS restrictions gracefully.
  */
 class FloatingRemoteActionHandler {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -76,11 +76,15 @@ class FloatingRemoteActionHandler {
             return false
         }
         val (w, h) = context.displayBounds()
-        val ok = HomeRedirectAccessibilityService.performCenterTap(w, h)
-        if (!ok) {
+        val dispatched = HomeRedirectAccessibilityService.performCenterTap(w, h) { completed ->
+            if (!completed) {
+                showThrottledToast(context, R.string.remote_gesture_unsupported_toast, Toast.LENGTH_SHORT)
+            }
+        }
+        if (!dispatched) {
             showThrottledToast(context, R.string.remote_gesture_unsupported_toast, Toast.LENGTH_SHORT)
         }
-        return ok
+        return dispatched
     }
 
     fun adjustVolume(context: Context, direction: Int) {

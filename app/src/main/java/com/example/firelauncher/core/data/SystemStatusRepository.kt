@@ -4,7 +4,9 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import org.json.JSONObject
@@ -47,13 +49,22 @@ object SystemStatusRepository {
             return WifiStatus(true, "Ethernet")
         }
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            return WifiStatus(false, "Offline")
+            return when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> WifiStatus(true, "Mobile")
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> WifiStatus(true, "Connected")
+                else -> WifiStatus(false, "Offline")
+            }
         }
 
+        val transportSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (caps.transportInfo as? WifiInfo)?.ssid
+        } else {
+            null
+        }
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val rawSsid = runCatching { wm?.connectionInfo?.ssid }.getOrNull()
         val extraInfo = runCatching { cm.activeNetworkInfo?.extraInfo }.getOrNull()
-        val ssid = cleanSsid(rawSsid) ?: cleanSsid(extraInfo) ?: "Wi-Fi"
+        val ssid = cleanSsid(transportSsid) ?: cleanSsid(rawSsid) ?: cleanSsid(extraInfo) ?: "Wi-Fi"
         return WifiStatus(true, ssid)
     }
 

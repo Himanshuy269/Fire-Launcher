@@ -49,9 +49,14 @@ class FloatingRemoteService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForegroundCompat()
+        val foregroundStarted = runCatching {
+            startForegroundCompat()
+            true
+        }.onFailure { t ->
+            Log.w(TAG, "Unable to enter foreground for FloatingRemoteService", t)
+        }.getOrDefault(false)
 
-        if (!shouldRun()) {
+        if (!foregroundStarted || !shouldRun()) {
             stopSelf()
             return
         }
